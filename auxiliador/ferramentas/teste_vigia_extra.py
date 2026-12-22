@@ -607,8 +607,8 @@ vd = V.Vigia(ctxd); vd.t_fim_pausa = 0.0
 check(vd._sinais(d, time.monotonic()).idade == 0.0 and d.ligada, "travamento: função numa espera longa (5 s) não conta como travada")
 d.desligar(); d.thread.join(5)
 d2 = Dorme(ctxd); d2.ligar_antes = True
-d2.ultimo_passo = time.monotonic() - 500
-check(vd._sinais(d2, time.monotonic()).idade >= 499, "travamento: ultimo_passo velho dá idade grande")
+d2.ultimo_passo = time.monotonic()  # adianta o "agora" em vez de atrasar isto: num PC recém-ligado daria negativo
+check(vd._sinais(d2, time.monotonic() + 500).idade >= 499, "travamento: ultimo_passo velho dá idade grande")
 
 # ---------------------------------------------------------------- perfis: o Vigia nunca é ligado nem desligado
 class PF:
