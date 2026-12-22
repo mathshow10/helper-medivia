@@ -1,0 +1,24 @@
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    # O projeto usa a API do Windows (captura de janela e OCR), então os testes rodam nele.
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: auxiliador
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: python -m pip install -r requirements.txt
+      - run: python ferramentas/rodar_testes.py

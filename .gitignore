@@ -1,0 +1,31 @@
+# Este repositório é público: na raiz, só entra o que está liberado aqui.
+# Anotações, histórico, cópias do wiki e backups ficam só no PC.
+/*
+!/.github/
+!/.gitattributes
+!/.gitignore
+!/README.md
+!/auxiliador/
+!/docs/
+/docs/*
+!/docs/imagens/
+
+# Gerados ao rodar
+__pycache__/
+*.pyc
+*.tmp
+*.bak*
+/auxiliador/logs/
+
+# Config pessoal: o painel aberto regrava este arquivo o tempo todo (teclas, janela, contadores).
+# Os padrões ficam em auxiliador/config.exemplo.json (gerado por ferramentas/gerar_config_exemplo.py)
+/auxiliador/config.json
+/auxiliador/config.json.tmp
+/auxiliador/config.corrompido_*.json
+
+# Dados da minha caçada: rota gravada, comidas aprendidas sozinhas e miniaturas da mochila
+/auxiliador/recursos/rota/
+/auxiliador/recursos/comidas/comida_*.png
+/auxiliador/recursos/comidas/descartadas/
+/auxiliador/ferramentas/_slots/
+/auxiliador/ferramentas/salvar_dragon_ham.py

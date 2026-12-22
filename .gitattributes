@@ -1,0 +1,17 @@
+# Quebra de linha: texto sempre LF no repositório e no disco, em qualquer máquina.
+# (O projeto misturava CRLF e LF por causa dos editores/ferramentas no Windows.)
+* text=auto eol=lf
+
+# Scripts do cmd/Windows precisam de CRLF para o cmd.exe interpretar certo.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binários: nunca converter.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.wad binary
+*.zip binary
+*.exe binary
