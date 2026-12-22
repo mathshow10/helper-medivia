@@ -12,6 +12,9 @@ jogo e não altera nenhum arquivo dele.
 </p>
 <p align="center"><sub>Telas com dados de exemplo.</sub></p>
 
+**[Testar a leitura de tela no navegador](https://mathshow10.github.io/portifolio-pessoal/#projeto-auxiliador)**: as mesmas contas,
+refeitas em JavaScript, em cima de um jogo inventado. Não precisa instalar nada.
+
 ## Como ele enxerga o jogo
 
 ![Recortes da tela ao lado do que o programa leu em cada um](docs/imagens/leitura.png)
