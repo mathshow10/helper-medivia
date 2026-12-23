@@ -10,7 +10,7 @@ jogo e não altera nenhum arquivo dele.
   <img src="docs/imagens/painel-cacada.png" width="390" alt="Painel na aba Caçada, com cartões de funções ligadas e desligadas e o status de cada uma">
   <img src="docs/imagens/painel-ajustes.png" width="390" alt="Ajustes da função Cura, com teclas e limites de vida e mana">
 </p>
-<p align="center"><sub>Telas com dados de exemplo.</sub></p>
+<p align="center"><sub>Telas da versão anterior, ainda em abas, com dados de exemplo.</sub></p>
 
 **[Testar a leitura de tela no navegador](https://mathshow10.github.io/portifolio-pessoal/#projeto-auxiliador)**: as mesmas contas,
 refeitas em JavaScript, em cima de um jogo inventado. Não precisa instalar nada.
@@ -53,15 +53,15 @@ flowchart LR
 
 ## Funções
 
-São 21, separadas nas abas do painel. Cada uma tem liga/desliga, ajustes próprios e status ao vivo.
+São 26, separadas em caixas numa janela só. Cada uma tem liga/desliga, ajustes próprios e status ao vivo.
 
-| Aba | Funções |
+| Grupo | Funções |
 |---|---|
 | Treino | Ethereal Spear, Magic Level, Conjurar até o cap, Ciclo offline |
 | Caçada | Repor flecha, Tirar pele, Pele ao lootear, Loot do corpo, Aviso de loot raro, Alarme de GM e PK, Placar da caçada, Gravar rota, Cavebot |
-| Cura | Cura (magia, poção ou runa), Anti-paralyze |
-| Ataque | Auto-ataque, Magia de área, Kite |
-| Ferramentas | Comida, Reconectar, Vigia |
+| Cura | Cura (magia em três níveis, poção ou runa), Anti-paralyze, Mana shield |
+| Ataque | Auto-ataque, Magia de área, Kite, Utani hur |
+| Ferramentas | Comida, Reconectar, Anti-idle, Anel e amuleto, Alarmes, Vigia |
 
 Também tem perfis (um clique liga um conjunto de funções), modo compacto, transparência e teclas globais. O
 [README técnico](auxiliador/README.md) explica cada função e como criar uma nova.

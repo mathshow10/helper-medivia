@@ -72,6 +72,7 @@ INTERVALO = (1.05, 1.4)   # segundos sorteados entre curas do mesmo relógio (ex
 CONFERIR_MAGIA = (0.45, 0.8)  # s depois de soltar a magia para ver se a mana caiu
 QUEDA_MIN = 0.015             # queda mínima da barra de mana (fração) que conta como "a magia saiu"
 SUBIR_SEM_CUSTO = 0.10        # sem custo conhecido: depois de falhar, espera a mana subir isso (fração)
+FALHOU_ESPERA = (8.0, 12.0)   # s sem usar o nível que não saiu mesmo com mana, se houver outro para usar
 SEGURAR_EMERGENCIA = (0.8, 1.3)  # s que a emergência continua valendo depois da última olhada baixa
 
 
@@ -219,6 +220,7 @@ class Cura(LacoRapido, Funcao):
         self.magia_conferir = None   # (hora de conferir, mana antes, hora da tecla, nível) depois de soltar
         self.custos = {}             # nível -> custo aprendido (fração da barra)
         self.esperas = {}            # nível -> sem mana: só volta a soltar com a mana >= isso (fração)
+        self.falhou = {}             # nível -> até quando evitar (não saiu com mana de sobra: hotkey errada?)
         self.falta_mana = False      # última olhada: mana abaixo do custo da magia (não só conferindo)
         if all(not usa(self.cfg, k) for _, _, k, _, _ in TIPOS + (MANA,)):
             self.log("nenhum tipo de cura ligado (interruptores desligados ou hotkey -): só vou mostrar a vida", "aviso")
@@ -275,6 +277,11 @@ class Cura(LacoRapido, Funcao):
                     self.custos[nivel] = queda
                     self.log(f"{nome} de cura gasta ~{queda * self.cfg['mana_total']:.0f} de mana (medido)", "ok")
                 self.esperas.pop(nivel, None)
+                self.falhou.pop(nivel, None)
+            elif (self.custo_magia(nivel) or 9) <= mana_f:
+                self.falhou[nivel] = agora + self.h.entre(*FALHOU_ESPERA)
+                self.log(f"{nome} de cura não saiu (mana não caiu) e mana não falta: confira a hotkey no client. "
+                         "Uso outro nível por uns segundos, se tiver", "aviso")
             else:
                 custo = self.custo_magia(nivel)
                 self.esperas[nivel] = min(1.0, custo if custo else mana_f + SUBIR_SEM_CUSTO)
@@ -295,7 +302,15 @@ class Cura(LacoRapido, Funcao):
                     del self.esperas[nivel]
         aplicaveis = [t for t in usados if pct < self.cfg[info(t)[3]]] or usados
         self.falta_mana = all(t in sem for t in aplicaveis)
-        return sem
+        return sem | self.evitar([t for t in aplicaveis if t not in sem], agora)
+
+    def evitar(self, podem, agora):
+        """Dos níveis que daria para soltar, os que falharam há pouco. Nunca todos: se só sobram eles,
+        libera o que falhou há mais tempo (tentar é melhor que não curar)."""
+        ruins = {t for t in podem if self.falhou.get(t, 0.0) > agora}
+        if ruins and len(ruins) == len(podem):
+            ruins.discard(min(ruins, key=self.falhou.get))
+        return ruins
 
     def pouca_mana(self, mana_f):
         """True se a runa deve curar no lugar da magia: sem mana nem para a magia, ou mana abaixo

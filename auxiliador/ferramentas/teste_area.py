@@ -129,6 +129,11 @@ atual["mana"] = 200; check(duas(4) == ["F2"], "sem mana para a 1ª: a 2ª")
 atual["mana"] = None; check(duas(4) == ["F2"], "mana sem leitura: não solta a linha que exige")
 atual["mana"] = 600; atual["vida"] = 50; check(duas(4) == ["F2"], "vida não passa de 50%: pula a 1ª")
 atual["vida"] = None; check(duas(4) == ["F2"], "vida sem leitura: pula a 1ª")
+cfg.definir("area_lista", [{"nome": "sem tecla", "tecla": "-", "qtd": 2, "bichos": "todos"},
+                           {"nome": "com tecla", "tecla": "F2", "qtd": 2, "bichos": "todos"}])
+check(duas(3) == ["F2"] and f.linha_atual == 1, "linha sem hotkey não segura a de baixo")
+cfg.definir("area_lista", [{"nome": "sem tecla", "tecla": "-", "qtd": 2, "bichos": "todos"}])
+check(duas(3) == [] and f.linha_atual == 0, "só a linha sem hotkey: mostra e não solta")
 cfg.definir("area_lista", [{"nome": "perto", "tecla": "F3", "qtd": 2, "dist": 2, "bichos": "todos"}])
 f.achar_mapa = lambda img: None
 check(duas(4) == [], "dist > 0 sem game window: não solta")

@@ -15,7 +15,8 @@ Tipos (cada um liga por `aviso_*_ligado`):
   do game window.
 - item: Flecha, Spear ou Comida pararam por erro (falta de item/mana).
 
-queda, cavebot, vida e player repetem a sirene a cada `alarme_repetir` s enquanto durar; msg,
+queda, cavebot, vida e player repetem a sirene a cada `alarme_repetir` s enquanto durar (Cavebot já
+desligado por erro: só mais REPETIR_PARADO vezes); msg,
 atacou e item tocam uma vez por evento. A ação (`aviso_*_acao`: tocar, pausar_cavebot, pausar_tudo;
 queda, cavebot e vida só tocam) roda uma vez, no começo.
 
@@ -42,6 +43,7 @@ TRAVADO_SEG = 90.0       # s de Cavebot ligado sem passar de ponto (e sem lutar)
 THREAD_SEG = 30.0        # s sem a thread do Cavebot dar sinal
 CONFIRMAR = 2            # olhadas seguidas antes de começar (leitura de imagem)
 TERMINAR = 3             # olhadas seguidas sem o problema antes de acabar (não repetir a ação à toa)
+REPETIR_PARADO = 2       # vezes que a sirene repete depois que o Cavebot parou por erro (ele não volta sozinho)
 ATAQUE_ESQUECE = 120.0   # s sem a linha na tela para o mesmo ataque poder tocar de novo
 ITENS = ("flecha", "spear", "comida", "equipar")
 ACOES = ("tocar", "pausar_cavebot", "pausar_tudo")
@@ -131,6 +133,7 @@ class Avisos(Funcao):
         self.fora_desde = None
         self.cave_marca = None
         self.cave_t = 0.0
+        self.cave_toques = 0         # repetições da sirene com o Cavebot já desligado
         self.cave_velho = self._erro("cavebot")       # erro de antes de ligar os Alarmes não toca
         self.itens_erro = {c: self._erro(c) for c in ITENS}
         self.abas_ant = None
@@ -189,8 +192,13 @@ class Avisos(Funcao):
             return
         r = estado.ver(cond, agora, float(self.cfg["alarme_repetir"]))
         if r == "comecou":
+            self.cave_toques = 0 if tipo == "cavebot" else self.cave_toques
             self.disparar(tipo)
         elif r == "repete":
+            if tipo == "cavebot" and not self.outra("cavebot").ligada:
+                self.cave_toques += 1
+                if self.cave_toques > REPETIR_PARADO:
+                    return      # já avisou: o cartão continua mostrando, sem tocar para sempre
             self.sirene()
         elif r == "acabou":
             self.log(f"passou: {TEXTOS[tipo]}")

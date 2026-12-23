@@ -223,6 +223,7 @@ class AreaMagia(ComMapa, LacoRapido, Funcao):
             linhas = [(l, p or bool(LA.linha_e_player(l, False, self.criaturas, []))) for l, p in linhas]
         mapa = self.achar_mapa(img) if any(l["dist"] for l in regras) else None
         escolhida, motivo = None, ""
+        sem_tecla = None    # 1ª linha que bateu mas não tem hotkey: só mostra, não segura as de baixo
         self.contagem = []
         perto = {}
         batem = []          # linhas cuja quantidade de bichos bate (mana/vida à parte)
@@ -259,7 +260,12 @@ class AreaMagia(ComMapa, LacoRapido, Funcao):
                 if vida_pct is None or vida_pct <= regra["vida"]:
                     motivo = f"vida não passa de {regra['vida']}%" if vida_pct is not None else "não li a vida"
                     continue
+            if regra["tecla"] == "-":
+                sem_tecla = i if sem_tecla is None else sem_tecla
+                continue
             escolhida = i
+        if escolhida is None:
+            escolhida = sem_tecla
         # a confirmação é da CONTAGEM de bichos: faltar mana/vida por um instante não a zera
         if not batem:
             self.seguidas, self.anterior = 0, None

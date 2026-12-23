@@ -64,6 +64,9 @@ PORTA_TENTATIVAS = 3
 PORTA_PASSOS = 2                    # passos dados depois da porta para considerar aberta
 ACAO_FALHAS = 3                     # tecla/chat que não sai: tentativas
 IR_MAX = 5                          # saltos "ir" seguidos sem dar um passo
+SUMIU_MAX = 5                       # vezes que volta atrás do mesmo ponto sem ele aparecer (buraco na rota)
+REFAZER_MAX = 5                     # ações do mesmo ponto recomeçadas porque a luta tirou você do lugar
+UMA_VEZ = ("esperar", "falar", "tecla")  # ações que não se repetem se ele voltar ao ponto sem ter avançado
 TROCAS_MAX = 6                      # trocas de andar seguidas sem chegar em ponto nenhum
 TIPOS_ACAO = ("passar", "escada", "porta", "esperar", "falar", "tecla", "ir")
 
@@ -594,6 +597,10 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
     piso = None          # andar onde você está
     fazendo = None       # ação do ponto em andamento
     saltos = trocas = perto_escada = 0
+    feita = None         # ponto cuja ação já foi feita e do qual ainda não avançou
+    sumiu = (None, 0)    # (ponto que não aparece no minimapa, vezes que já voltei por causa dele)
+    refeitas = 0         # ações recomeçadas depois de luta sem ter passado do ponto
+    brigou = False       # houve luta no meio da ação
     nome_rota = ""
     chave = "cavebot"
     religar_ao_abrir = False  # anda sozinho: só liga na mão
@@ -625,6 +632,7 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
             raise Parada("não tem rota gravada: ligue \"Cavebot: gravar rota\" e ande a volta antes")
         self.fazendo, self.piso, self.i = None, None, 0
         self.saltos = self.trocas = self.perto_escada = 0
+        self.feita, self.sumiu, self.refeitas, self.brigou = None, (None, 0), 0, False
         self.mapa, self.t_mapa = None, 0.0
         self.mini = Minimapa()
         self.health = LeitorMana()
@@ -707,6 +715,7 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
             self.status(f"parado: Auto-ataque lutando  ·  ponto {self.i + 1}/{len(self.pontos)}", "ok")
             # a luta pode te puxar para fora da rota: o relógio de "perdido" recomeça depois
             self.perdido, self.perdido_desde = 0, None
+            self.brigou = self.fazendo is not None
             return self.h.entre(0.1, 0.18)
         return self.andar(img)
 
@@ -736,6 +745,10 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
             self.status("não achei o Minimap (painel aberto na esquerda?)  ·  esperando", "aviso")
             return 1.5
         if self.fazendo is not None:
+            if self.brigou:
+                self.brigou = False
+                if self.saiu_do_ponto(mm):
+                    return self.refazer_acao()
             return self.fazer_acao(img, mm)
         d, sc = onde_esta(mm, self.pontos[self.i])
         if sc < MATCH_PONTO:
@@ -743,6 +756,8 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
         if self.perdido_desde is not None:
             self.log("achei a rota de novo", "ok")
         self.perdido, self.perdido_desde = 0, None
+        if self.sumiu[0] == self.i:
+            self.sumiu = (None, 0)
         self.piso = self.andar_do(self.i)
         dist = math.hypot(*d)
         acao = self.acao_do(self.i)
@@ -870,6 +885,10 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
             return 0.05
         novo = self.ponto_mais_perto(mm, MATCH_PONTO + 0.1, piso)
         if novo is not None:
+            self.sumiu = (self.i, self.sumiu[1] + 1 if self.sumiu[0] == self.i else 1)
+            if self.sumiu[1] > SUMIU_MAX:
+                raise Parada(f"o ponto {self.i + 1} não aparece no minimapa e eu volto sempre ao mesmo lugar: "
+                             "buraco na rota (andou rápido demais ao gravar?). Grave a rota de novo")
             self.log(f"ponto {self.i + 1} sumiu do minimapa; o mais perto é o {novo + 1}: sigo dele", "aviso")
             self.i, self.falhas_passo, self.desvios = novo, 0, 0
             self.perdido, self.perdido_desde = 0, None
@@ -904,6 +923,7 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
         if i == 0 and self.i != 0:
             self.voltas += 1
             self.somar("voltas")
+        self.feita, self.sumiu, self.refeitas = None, (None, 0), 0
         self.piso, self.i, self.fazendo = piso, i, None
         self.falhas_passo, self.desvios, self.perto_escada = 0, 0, 0
         self.perdido, self.perdido_desde = 0, None
@@ -920,19 +940,57 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
             self.saltos += 1
             if self.saltos > IR_MAX:
                 raise Parada(f"ponto {n}: laço de \"ir\" sem sair do lugar")
+            self.avancou()
             self.i, self.falhas_passo, self.desvios = j, 0, 0
             return 0.3
         if acao["tipo"] == "escada" and acao["andar"] not in self.andares:
             raise Parada(f"ponto {n}: não há ponto gravado no andar {acao['andar']} para conferir a escada")
+        if self.feita == self.i:
+            # já fez a ação e voltou para cá sem avançar (o ponto seguinte não apareceu): não repete
+            self.proximo()
+            return self.h.entre(0.2, 0.4)
+        self.brigou = False
         self.fazendo = {"acao": acao, "tentativas": 0, "vistas": 0, "andou": 0, "t": time.monotonic(),
                         "resta": acao.get("segundos", 0) * self.h.entre(0.9, 1.15)}
         self.log(f"ponto {n}: {texto_acao(acao)}")
         return 0.05
 
     def fim_da_acao(self):
+        i, tipo = self.i, self.fazendo["acao"]["tipo"]
         self.fazendo = None
         self.proximo()
+        if tipo in UMA_VEZ:
+            self.feita = i
         return 0.05
+
+    def saiu_do_ponto(self, mm):
+        """True se a luta no meio da ação tirou você do lugar dela."""
+        f = self.fazendo
+        d, sc = onde_esta(mm, self.pontos[self.i])
+        if sc < MATCH_PONTO:
+            # na escada, pode ser que já tenha trocado de andar: acao_escada confere
+            return not (f["acao"]["tipo"] == "escada" and
+                        self.ponto_mais_perto(mm, MATCH_PONTO + 0.1, f["acao"]["andar"]) is not None)
+        return math.hypot(*d) > self.cfg["cavebot_chegou"] + f["andou"] * (self.px_tile or 16)
+
+    def refazer_acao(self):
+        self.refeitas += 1
+        if self.refeitas > REFAZER_MAX:
+            raise Parada(f"ponto {self.i + 1}: a luta me tirou do lugar {self.refeitas} vezes no meio da ação")
+        self.log(f"a luta me tirou do ponto {self.i + 1}: volto para ele e recomeço a ação", "aviso")
+        self.fazendo = None
+        self.falhas_passo = self.desvios = self.perto_escada = 0
+        return 0.05
+
+    def avancou(self):
+        """Vai deixar o ponto atual. Se ele fica à frente do ponto guardado (até meia volta), a rota andou
+        de verdade; atrás dele, só voltou por ter perdido o ponto seguinte."""
+        n = len(self.pontos)
+        if self.feita is not None and 1 <= (self.i - self.feita) % n <= n / 2:
+            self.feita = None
+        if self.sumiu[0] is not None and (self.i - self.sumiu[0]) % n < n / 2:
+            self.sumiu = (None, 0)
+        self.refeitas = 0
 
     def fazer_acao(self, img, mm):
         f = self.fazendo
@@ -953,6 +1011,13 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
             ok = self.ctx.entrada.tecla(self.jogo, f["acao"]["tecla"])
         else:
             ok = self.falar(f["acao"]["texto"])
+            if ok is None:
+                f["cortes"] = f.get("cortes", 0) + 1
+                if f["cortes"] >= ACAO_FALHAS:
+                    self.log(f"ponto {self.i + 1}: a fala foi interrompida {ACAO_FALHAS} vezes por outra "
+                             "função; sigo sem falar", "aviso")
+                    return self.fim_da_acao()
+                return self.h.entre(1.5, 2.5)
         if ok:
             self.fim_da_acao()
             return self.h.entre(0.4, 0.8)
@@ -963,19 +1028,27 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
         return self.h.entre(0.6, 1.0)
 
     def falar(self, texto):
-        """Abre o chat, digita e Enter. Se abriu o chat, o Enter sai sempre (chat aberto engole o WASD)."""
+        """Abre o chat, digita e Enter. Se abriu o chat, o Enter sai sempre (chat aberto engole o WASD).
+        None = outra função (Cura...) precisou de uma hotkey de letra: fecha o chat na hora e o que já
+        estava escrito sai cortado."""
+        ent = self.ctx.entrada
         abre = str(self.cfg["cavebot_chat_tecla"]).strip()
-        if abre not in ("", "-"):
-            if not self.ctx.entrada.tecla(self.jogo, abre):
-                return False
-            self.esperar(self.h.entre(0.25, 0.45))
-        ok, enviou = False, False
+        ent.abrir_chat()
         try:
-            ok = self.ctx.entrada.digitar(self.jogo, texto)
-            self.esperar(self.h.entre(0.15, 0.35))
+            if abre not in ("", "-"):
+                if not ent.tecla(self.jogo, abre):
+                    return False
+                self.esperar(self.h.entre(0.25, 0.45))
+            ok, enviou = False, False
+            try:
+                ok = ent.digitar(self.jogo, texto)
+                if ok is not None:
+                    self.esperar(self.h.entre(0.15, 0.35))
+            finally:
+                enviou = ent.tecla(self.jogo, "enter")
         finally:
-            enviou = self.ctx.entrada.tecla(self.jogo, "enter")
-        return bool(ok and enviou)
+            ent.fechar_chat()
+        return None if ok is None and enviou else bool(ok and enviou)
 
     def acao_escada(self, img, mm):
         f = self.fazendo
@@ -1077,6 +1150,7 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
     def proximo(self, pulou=False):
         if not pulou:
             self.pulados = 0
+        self.avancou()
         self.i = (self.i + 1) % len(self.pontos)
         self.falhas_passo = 0
         self.desvios = 0

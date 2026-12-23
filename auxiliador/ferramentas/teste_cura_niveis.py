@@ -90,6 +90,21 @@ check(rodar(0.3, 0.5, limpar=False) == ["f1"] and "forte" in cu.esperas and "mag
 rodar(0.3, 0.43, limpar=False)
 check(abs((cu.magia_custo or 0) - 0.07) < 0.001, f"aprende o custo da média ({cu.magia_custo})")
 
+# 4b) forte com custo conhecido e mana de sobra, mas que não sai (hotkey errada): não trava nela
+cfg.definir("cura_forte_mana", 160); cfg.definir("cura_magia_mana", 70); cfg.definir("cura_leve_mana", 20)
+def sequencia(n, mana_=0.5):
+    cu.preparar(); cu.health = types.SimpleNamespace(fracao=lambda img: mn[0])
+    return [t for _ in range(n) for t in rodar(0.3, mana_, limpar=False)]
+s = sequencia(10)
+check(s[:2] == ["f6", "f1"] and s.count("f6") <= 5, f"forte não sai com mana de sobra: usa a média ({s})")
+check(set(cu.falhou) >= {"forte"} and not cu.falta_mana, "não confunde com falta de mana")
+cu.falhou = {"forte": time.monotonic() - 1}
+check(rodar(0.3, 0.5) == ["f6"], "passado o tempo, tenta a forte de novo")
+cfg.definir("cura_leve_ligada", False); cfg.definir("cura_forte_ligada", False)
+s = sequencia(6)
+check(s == ["f1"] * 6, f"um nível só: continua tentando, nunca fica sem curar ({s})")
+cfg.definir("cura_leve_ligada", True); cfg.definir("cura_forte_ligada", True)
+
 # 5) relógio único e conferir_valores
 cfg.definir("cura_forte_pct", 40)
 check(all(CU.info(t)[4] == "magia" for t in CU.MAGIAS), "os 3 níveis usam o mesmo relógio")

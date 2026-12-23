@@ -41,6 +41,11 @@ check(L.linha_e_player(None, False, CRIATURAS, []) is None, "nome ainda não lid
 check(L.linha_e_player([], False, CRIATURAS, []) is False, "leitura vazia nunca vira alarme")
 check(L.linha_e_player(["fulano teste"], False, set(), []) is False, "sem bestiário: só skull")
 check(L.carregar_criaturas(Path("nao_existe.json")) == set(), "sem arquivo do bestiário: vazio")
+guardado, contas, original = L.Criaturas(CRIATURAS), [], L._parece_criatura
+L._parece_criatura = lambda *a: contas.append(1) or original(*a)
+res = [L.eh_criatura([n], guardado) for n in ("fulano teste", "fulano teste", "dwarf guard", "dwarf guard")]
+check(res == [False, False, True, True] and len(contas) == 2, f"nome repetido: não compara de novo ({len(contas)} contas)")
+L._parece_criatura = original
 
 for nome in ("Default", "Server Log", "Damage Log", "Portuguese-Chat", "Game-Chat", "Trade", "NPC", "Help", "Loot"):
     check(not L.aba_privada(nome), f"aba do jogo: {nome}")
@@ -156,6 +161,22 @@ cb.ligada, cb.parou_por = False, "erro"
 check(f.ver_cavebot(1200) is True, "parou por erro")
 cb.parou_por = "usuario"
 check(f.ver_cavebot(1201) is False, "desligado na mão: nada")
+toques, sirene = [], f.sirene
+f.sirene = lambda: toques.append(1)
+cb.parou_por = "erro"
+for s in range(1300, 1300 + 3600):
+    f.continuo("cavebot", f.ver_cavebot(s), s)
+check(len(toques) == 1 + A.REPETIR_PARADO and f.estados["cavebot"].ativo,
+      f"parou por erro: a sirene repete pouco e o aviso fica no cartão ({len(toques)} em 1 h)")
+cb.ligada, cb.parou_por, cb.ultimo_passo = True, None, 5000.0
+f.continuo("cavebot", f.ver_cavebot(5000), 5000)
+cb.ligada, cb.parou_por = False, "erro"
+f.continuo("cavebot", f.ver_cavebot(5001), 5001)
+check(len(toques) == 2 + A.REPETIR_PARADO, "religou e parou de novo: toca outra vez")
+f.sirene = sirene
+cb.parou_por = "usuario"
+f.continuo("cavebot", f.ver_cavebot(5002), 5002)
+eventos(fila)
 
 # vida
 v = [None]

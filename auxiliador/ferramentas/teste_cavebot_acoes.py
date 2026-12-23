@@ -127,7 +127,8 @@ def preparar_funcao(f, mundo):
 
 def cavebot(mundo, rota=""):
     ctx.entrada = types.SimpleNamespace(h=h, tecla=mundo.tecla, digitar=mundo.digitar,
-                                        clique_direito=mundo.clique_direito)
+                                        clique_direito=mundo.clique_direito,
+                                        abrir_chat=lambda: None, fechar_chat=lambda: None)
     cfg.definir("rota_nome", rota)
     cb = preparar_funcao(CB.Cavebot(ctx), mundo)
     ctx.funcoes = {"cavebot": cb}
@@ -357,7 +358,7 @@ check(m.feito[i - 1] == ("tecla", "enter") and m.feito[i + 1] == ("tecla", "ente
 m.por(1, 30, 30)
 m.feito.clear()
 cb = cavebot(m, "a")
-ctx.entrada.digitar = lambda jogo, t: m.feito.append(("falhou", t)) and False
+ctx.entrada.digitar = lambda jogo, t: bool(m.feito.append(("falhou", t)))
 parada(lambda: rodar(cb, lambda: False), "não consegui", "digitar falha: para depois de 3")
 check(sum(f[0] == "falhou" for f in m.feito) == CB.ACAO_FALHAS
       and m.feito.count(("tecla", "enter")) == 2 * CB.ACAO_FALHAS, "3 tentativas, chat sempre fechado")
@@ -380,9 +381,69 @@ m.por(1, 30, 30)
 cb = cavebot(m, "laco")
 parada(lambda: rodar(cb, lambda: False), "laço", "ir em laço sem andar: para")
 
+# ---------------------------------------------------------------- buraco na rota: não repete a ação
+for acao, conta in (({"tipo": "falar", "texto": "hi"}, ("digitar", "hi")), ({"tipo": "tecla", "tecla": "f5"}, ("tecla", "f5"))):
+    for rota in ([(1, 30, 30), (1, 33, 30), (1, 65, 65)], [(1, 30, 30), (1, 33, 30), (1, 65, 65), (1, 68, 65)],
+                 [(1, 33, 30), (1, 65, 65)], [(1, 32, 30), (1, 33, 30), (1, 65, 65), (1, 68, 65)]):
+        m = Mundo()
+        k = rota.index((1, 33, 30)) + 1
+        fazer_rota(m, "b", rota, {k: acao})
+        m.por(*rota[0])
+        cb = cavebot(m, "b")
+        parada(lambda: rodar(cb, lambda: False, 400), "buraco", f"buraco na rota ({len(rota)} pontos): para")
+        check(m.feito.count(conta) == 1, f"{acao['tipo']}: 1 vez só ({m.feito.count(conta)})")
+
+fazer_rota(m, "b", base, {2: {"tipo": "tecla", "tecla": "f5"}})
+m.por(1, 30, 30)
+cb = cavebot(m, "b")
+m.feito.clear()
+rodar(cb, lambda: cb.voltas >= 4, 400)
+check(cb.voltas >= 4 and m.feito.count(("tecla", "f5")) == 4, "rota boa: a ação sai em toda volta")
+
+# ---------------------------------------------------------------- luta no meio da ação tira do lugar
+m = Mundo()
+m.pisar[(1, 36, 30)] = (2, 50, 50)
+m.por(1, 30, 30)
+cb = cavebot(m, "e")
+rodar(cb, lambda: cb.fazendo is not None)
+cb.ataque_ocupado = lambda: True
+rodar(cb, lambda: False, 2)
+m.por(1, 35, 34)
+cb.ataque_ocupado = lambda: False
+cb.passo()
+check(cb.fazendo is None and m.y == 34, "luta puxou 4 tiles: cancela a ação sem agir no lugar errado")
+check(rodar(cb, lambda: cb.piso == 2 and cb.fazendo is None), "volta ao ponto e desce a escada")
+
+m.por(1, 30, 30)
+cb = cavebot(m, "e")
+
+
+def puxado():
+    for _ in range(300):
+        rodar(cb, lambda: cb.fazendo is not None)
+        cb.ataque_ocupado = lambda: True
+        cb.passo()
+        m.por(1, 35, 34)
+        cb.ataque_ocupado = lambda: False
+        cb.passo()
+
+
+parada(puxado, "me tirou do lugar", "puxado toda vez: tem teto")
+
+# ---------------------------------------------------------------- fala interrompida
+CB.definir_acao("a", 2, {"tipo": "falar", "texto": "hi"})
+CB.definir_acao("a", 3, {"tipo": "passar"})
+m = Mundo()
+m.por(1, 30, 30)
+cb = cavebot(m, "a")
+cortes = []
+ctx.entrada.digitar = lambda jogo, t: cortes.append(t)     # None = outra função pediu a vez
+check(rodar(cb, lambda: cb.i == 2) and len(cortes) == CB.ACAO_FALHAS
+      and m.feito.count(("tecla", "enter")) == 2 * CB.ACAO_FALHAS, "fala interrompida 3 vezes: fecha o chat e segue")
+
 # ---------------------------------------------------------------- entrada.digitar
 enviado = []
-E._user32 = types.SimpleNamespace(PostMessageW=lambda *a: enviado.append(a) or 1)
+E._user32 = types.SimpleNamespace(PostMessageW=lambda *a: enviado.append(a) or 1, MapVirtualKeyW=lambda *a: 0)
 E.time = types.SimpleNamespace(sleep=lambda s: None, monotonic=time.monotonic)
 en = E.Entrada(cfg)
 jogo = types.SimpleNamespace(achar=lambda: 7)
@@ -391,6 +452,66 @@ check(en.digitar(jogo, "olá") and [a[2] for a in enviado] == [ord(c) for c in "
 enviado.clear()
 check(not any(en.digitar(jogo, t) for t in ("", "a\nb", "x" * 101, None)) and not enviado
       and not en.digitar(types.SimpleNamespace(achar=lambda: 0), "oi"), "digitar recusa o que não dá")
+
+# hotkeys das outras funções com o chat aberto
+import threading  # noqa: E402
+
+E.time = time
+E.keyboard = types.SimpleNamespace(press=lambda n: None, release=lambda n: None)
+
+
+class Foco:
+    def __init__(self, *a): pass
+    def __enter__(self): return True
+    def __exit__(self, *a): return False
+
+
+E._FocoRapido = Foco
+
+
+def durante_a_fala(tecla):
+    """Outra thread aperta `tecla` no meio de uma fala longa: (segundos que esperou, saiu?, digitar(), ordem)."""
+    enviado.clear()
+    r = {}
+    aberto = threading.Event()
+
+    def falar():
+        en.abrir_chat()
+        aberto.set()
+        r["digitar"] = en.digitar(jogo, "." * 60)
+        enviado.append("fechou")
+        en.fechar_chat()
+
+    t = threading.Thread(target=falar)
+    t.start()
+    aberto.wait()
+    time.sleep(0.2)
+    t0 = time.monotonic()
+    saiu = en.tecla(jogo, tecla)
+    espera = time.monotonic() - t0
+    fim = len(enviado)
+    if tecla != "r":
+        en._chat_pedido.set()
+    t.join()
+    depois = "fechou" in enviado[:fim]
+    return espera, saiu, r["digitar"], depois
+
+
+esp, saiu, dig, depois = durante_a_fala("shift+f2")
+check(saiu and esp < 0.6 and not depois, f"shift+f2 não espera a fala acabar ({esp:.2f} s)")
+esp, saiu, dig, depois = durante_a_fala("f1")
+check(saiu and esp < 0.6 and not depois, f"f1 sai na hora ({esp:.2f} s)")
+esp, saiu, dig, depois = durante_a_fala("r")
+check(saiu and esp < 0.8 and dig is None and depois, f"hotkey de letra: a fala para e ela sai com o chat fechado ({esp:.2f} s)")
+E.CHAT_ESPERA = 0.1
+en.abrir_chat()
+r = []
+t = threading.Thread(target=lambda: r.append(en.tecla(jogo, "r")))
+enviado.clear()
+t.start(); t.join()
+en.fechar_chat()
+check(r == [False] and not enviado, "chat que não fecha: a letra não é apertada (e quem pediu sabe)")
+check(en.tecla(jogo, "r"), "chat fechado: letra normal")
 
 print("\n" + ("tudo certo" if ok else "ALGO FALHOU"))
 sys.exit(0 if ok else 1)

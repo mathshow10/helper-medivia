@@ -187,13 +187,13 @@ Caixa **Alarmes** (a marca do título liga todos os marcados). Toca a sirene no 
 
 | Alarme | Quando toca |
 |---|---|
-| Caiu do jogo | client fechado ou sem a tela do jogo por 5 s (minimizado não conta; com o Ciclo offline não toca) |
-| Cavebot travou | ele desligou com erro ou ficou 90 s no mesmo ponto sem luta |
+| Caiu do jogo | client fechado, ou o painel **Inventory** sumido por 5 s: deixe ele aberto e descoberto, senão toca à toa (minimizado não conta; com o Ciclo offline não toca) |
+| Cavebot travou | ele desligou com erro (toca 3 vezes e para) ou ficou 90 s no mesmo ponto sem luta |
 | Vida < N% | `aviso_vida_pct` (padrão 30), em 2 olhadas |
 | Player na tela | nome na Battlelist que não é bicho, ou com skull. A Battlelist precisa mostrar players |
 | Msg privada | aba de conversa nova (laranja) que não é de canal |
 | Player atacou | mensagem de dano com nome de player; a aba com o dano precisa estar aberta |
-| Acabou item | Repor flecha, Spear ou Comida pararam por falta de item |
+| Acabou item | Repor flecha, Spear, Comida ou Anel e amuleto pararam por falta de item (acabou só o anel ou só o amuleto: um bip) |
 
 - **o que fazer** escolhe, para player, msg, atacou e item: só tocar, parar o Cavebot e o Kite, ou parar tudo
   menos a cura (Cura, Anti-paralyze, Mana shield e os alarmes continuam). Para voltar, ligue de novo ou use o perfil.
@@ -332,8 +332,12 @@ também o **Auto-ataque** (é ele que ataca, looteia e conta as mortes).
      o Cavebot dá bip e não anda até subir (o Auto-ataque continua atacando).
 - **Ação no ponto** (botão na caixa Cavebot): só passar, escada ou buraco (descer/subir), abrir porta, esperar, falar,
   apertar tecla ou ir para outro ponto. Para a porta, o ponto precisa estar logo antes dela (1 ou 2 tiles). Falar usa o
-  chat do jogo (`cavebot_chat_tecla`, padrão Enter): deixe o chat fechado; hotkey de letra (ex.: cura no R) apertada
-  durante a fala sairia no chat.
+  chat do jogo (`cavebot_chat_tecla`, padrão Enter): deixe o chat fechado. Se outra função precisa de uma hotkey de
+  letra ou número (ex.: cura no R) no meio da fala, ele manda o que já escreveu, fecha o chat e a hotkey sai em seguida;
+  tenta a fala de novo e, na 3ª interrupção, segue sem falar. F1 a F12 e Shift/Ctrl/Alt não esperam a fala.
+- **Ação não se repete parada:** se o ponto seguinte não aparece no minimapa (buraco na rota) e ele volta ao mesmo ponto,
+  esperar, falar e tecla não saem de novo; depois de 5 voltas assim, desliga e pede para gravar a rota de novo. Se uma
+  luta te tira do lugar no meio da ação, ele volta ao ponto e recomeça (no máximo 5 vezes).
 - **Vários andares:** cada ponto guarda o andar. Ao gravar, a troca de andar vira ação de escada no ponto anterior:
   **confira se é descer ou subir**. Andando, ele só segue depois de ver o minimapa do andar novo; tenta 4 vezes e
   desliga avisando.
@@ -360,6 +364,8 @@ borda da mana).
     **Sem mana:** antes de soltar, compara a mana com o custo `cura_magia_mana` (0 = descobre sozinho
     medindo quanto a mana caiu na 1ª vez). Soltou e a mana não caiu = não tinha mana: não fica tentando,
     espera a mana chegar no custo (sem custo conhecido, subir ~10% da barra). Poção e runa seguem normais.
+    **Não saiu e mana não falta** (hotkey errada, magia não aprendida): avisa no registro e usa outro nível
+    por ~10 s antes de tentar esse de novo. Sem outro nível para usar, continua tentando.
   - **Poção:** `cura_pocao_tecla` abaixo de `cura_pocao_pct`% (padrão 50).
   - **Runa:** `cura_runa_tecla` abaixo de `cura_runa_pct`% (padrão 35). No client, a hotkey da runa
     precisa estar como "usar em você mesmo".

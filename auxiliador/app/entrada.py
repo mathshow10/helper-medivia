@@ -75,6 +75,9 @@ _VK.update({"space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, "backspace":
 _WM_KEYDOWN, _WM_KEYUP = 0x0100, 0x0101
 _WM_CHAR = 0x0102
 TEXTO_MAX = 100
+CHAT_ESPERA = 2.0     # s que uma hotkey de letra espera o chat fechar (o normal é menos de 0,5 s)
+# teclas que, com o chat aberto, sairiam escritas no texto
+_DIGITAVEIS = {*"abcdefghijklmnopqrstuvwxyz0123456789", "space", *(f"num {n}" for n in range(10))}
 _user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 _user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 _user32.GetForegroundWindow.restype = wintypes.HWND
@@ -105,6 +108,34 @@ class Entrada:
     def __init__(self, cfg):
         self.h = Humano(cfg)
         self._trava = threading.Lock()  # duas funções não mexem no foco/mouse ao mesmo tempo
+        self._chat_livre = threading.Event()   # limpo = alguém está digitando no chat
+        self._chat_livre.set()
+        self._chat_pedido = threading.Event()
+        self._chat_dono = None
+
+    # ----- chat aberto -----
+    def abrir_chat(self):
+        """Quem vai digitar no chat avisa antes: até fechar_chat(), hotkey de letra/número das OUTRAS
+        funções não é apertada (sairia no texto). Ela pede a vez, digitar() para e ela espera fechar."""
+        self._chat_dono = threading.get_ident()
+        self._chat_pedido.clear()
+        self._chat_livre.clear()
+
+    def fechar_chat(self):
+        self._chat_dono = None
+        self._chat_livre.set()
+
+    def chat_pedido(self):
+        """True se outra função quer apertar uma hotkey de letra e está esperando o chat fechar."""
+        return self._chat_pedido.is_set()
+
+    def _vez_no_chat(self, nome):
+        """False = o chat não fechou a tempo: não aperte (a letra sairia no texto)."""
+        if (self._chat_livre.is_set() or self._chat_dono == threading.get_ident()
+                or nome.split("+")[-1].strip() not in _DIGITAVEIS):
+            return True
+        self._chat_pedido.set()
+        return self._chat_livre.wait(CHAT_ESPERA)
 
     def tecla(self, jogo, nome):
         if (nome or "").strip() in ("", "-"):
@@ -113,6 +144,8 @@ class Entrada:
         if not hwnd:
             return False
         nome = nome.strip().lower()
+        if not self._vez_no_chat(nome):
+            return False
         vk = _VK.get(nome)
         if vk is not None:
             sc = _user32.MapVirtualKeyW(vk, 0)
@@ -135,7 +168,7 @@ class Entrada:
         andar vários tiles sem parar entre eles. Só teclas do _VK (WASD, setas, F...). True se segurou."""
         hwnd = jogo.achar()
         vk = _VK.get((nome or "").strip().lower())
-        if not hwnd or vk is None:
+        if not hwnd or vk is None or not self._vez_no_chat(nome.strip().lower()):
             return False
         sc = _user32.MapVirtualKeyW(vk, 0)
         desce = 1 | (sc << 16)
@@ -152,7 +185,9 @@ class Entrada:
     def digitar(self, jogo, texto):
         """Escreve `texto` no jogo em segundo plano (WM_CHAR), letra a letra, com intervalos variados.
         O chat já tem de estar aberto; não manda Enter. False se não deu (jogo fechado, texto vazio,
-        maior que TEXTO_MAX, com quebra de linha/controle ou emoji)."""
+        maior que TEXTO_MAX, com quebra de linha/controle ou emoji); None se parou no meio porque
+        outra função precisa de uma hotkey de letra (ver abrir_chat). A trava é por letra: clique e
+        tecla com shift/ctrl/alt das outras funções entram entre uma letra e outra."""
         texto = str(texto or "")
         if not texto.strip() or len(texto) > TEXTO_MAX:
             return False
@@ -161,11 +196,13 @@ class Entrada:
         hwnd = jogo.achar()
         if not hwnd:
             return False
-        with self._trava:
-            for c in texto:
+        for c in texto:
+            if self.chat_pedido():
+                return None
+            with self._trava:
                 if not _user32.PostMessageW(hwnd, _WM_CHAR, ord(c), 1):
                     return False
-                time.sleep(self.h.entre(0.05, 0.14))
+            time.sleep(self.h.entre(0.05, 0.14))
         return True
 
     def clique_direito(self, jogo, x, y, raio=None):

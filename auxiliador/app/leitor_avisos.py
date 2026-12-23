@@ -165,6 +165,16 @@ def ataques_no_texto(texto, criaturas):
 
 
 # ---------------------------------------------------------------- player
+class Criaturas(set):
+    """Nomes do bestiário, com a resposta de eh_criatura() guardada por nome lido: comparar um nome de
+    player com a lista toda leva ~10 ms, e a mesma linha é olhada várias vezes por segundo."""
+    CACHE_MAX = 2000
+
+    def __init__(self, nomes=()):
+        super().__init__(nomes)
+        self.cache = {}
+
+
 def carregar_criaturas(caminho=None):
     """Nomes das criaturas do bestiário (normalizados) ou set() se o arquivo não existe (a pasta
     docs/ não vai para o GitHub)."""
@@ -174,27 +184,41 @@ def carregar_criaturas(caminho=None):
     except (OSError, ValueError, AttributeError):
         return set()
     nomes.discard("")
-    return nomes | set(CRIATURAS_EXTRAS) if nomes else set()
+    return Criaturas(nomes | set(CRIATURAS_EXTRAS)) if nomes else set()
 
 
 def eh_criatura(leituras, criaturas):
     """True se alguma leitura do nome parece com uma criatura (inclui nome cortado com "..." e
     prefixo tipo "elite")."""
+    cache = getattr(criaturas, "cache", None)
     for lida in leituras:
-        cortado = "..." in lida or "…" in lida
-        n = normalizar(lida)
-        if not n:
-            continue
-        if n in criaturas:
+        r = cache.get(lida) if cache is not None else None
+        if r is None:
+            r = _parece_criatura(lida, criaturas)
+            if cache is not None:
+                if len(cache) >= criaturas.CACHE_MAX:
+                    cache.clear()
+                cache[lida] = r
+        if r:
             return True
-        palavras = n.split()
-        for c in criaturas:
-            if parecido(n, c) >= NOTA_CRIATURA:
-                return True
-            if (cortado or len(n) >= 15) and len(c) > len(n) - 2 and parecido(n, c[:len(n)]) >= 0.85:
-                return True
-            if len(palavras) > 1 and len(c) >= 4 and n.endswith(" " + c):
-                return True
+    return False
+
+
+def _parece_criatura(lida, criaturas):
+    cortado = "..." in lida or "…" in lida
+    n = normalizar(lida)
+    if not n:
+        return False
+    if n in criaturas:
+        return True
+    palavras = n.split()
+    for c in criaturas:
+        if parecido(n, c) >= NOTA_CRIATURA:
+            return True
+        if (cortado or len(n) >= 15) and len(c) > len(n) - 2 and parecido(n, c[:len(n)]) >= 0.85:
+            return True
+        if len(palavras) > 1 and len(c) >= 4 and n.endswith(" " + c):
+            return True
     return False
 
 
