@@ -76,8 +76,6 @@ _WM_KEYDOWN, _WM_KEYUP = 0x0100, 0x0101
 _WM_CHAR = 0x0102
 TEXTO_MAX = 100
 CHAT_ESPERA = 2.0     # s que uma hotkey de letra espera o chat fechar (o normal é menos de 0,5 s)
-# teclas que, com o chat aberto, sairiam escritas no texto
-_DIGITAVEIS = {*"abcdefghijklmnopqrstuvwxyz0123456789", "space", *(f"num {n}" for n in range(10))}
 _user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 _user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 _user32.GetForegroundWindow.restype = wintypes.HWND
@@ -95,6 +93,12 @@ def em_segundo_plano(nome):
     """True se a tecla vai para o jogo sem trazer ele para a frente (F1-F12, letras, números...).
     Combinação com shift/ctrl/alt precisa do jogo em foco por um instante."""
     return (nome or "").strip().lower() in _VK
+
+
+def digitavel(nome):
+    """True se a tecla, com o chat aberto, sairia escrita no texto (letra, número, sinal, espaço)."""
+    ultima = nome if len(nome) == 1 else nome.split("+")[-1].strip()
+    return len(ultima) <= 1 or ultima == "space" or ultima.startswith("num ")
 
 
 class Entrada:
@@ -117,9 +121,10 @@ class Entrada:
     def abrir_chat(self):
         """Quem vai digitar no chat avisa antes: até fechar_chat(), hotkey de letra/número das OUTRAS
         funções não é apertada (sairia no texto). Ela pede a vez, digitar() para e ela espera fechar."""
-        self._chat_dono = threading.get_ident()
-        self._chat_pedido.clear()
-        self._chat_livre.clear()
+        with self._trava:   # espera acabar a tecla/clique que já estava saindo
+            self._chat_dono = threading.get_ident()
+            self._chat_pedido.clear()
+            self._chat_livre.clear()
 
     def fechar_chat(self):
         self._chat_dono = None
@@ -129,10 +134,12 @@ class Entrada:
         """True se outra função quer apertar uma hotkey de letra e está esperando o chat fechar."""
         return self._chat_pedido.is_set()
 
+    def _chat_deixa(self, nome):
+        return self._chat_livre.is_set() or self._chat_dono == threading.get_ident() or not digitavel(nome)
+
     def _vez_no_chat(self, nome):
         """False = o chat não fechou a tempo: não aperte (a letra sairia no texto)."""
-        if (self._chat_livre.is_set() or self._chat_dono == threading.get_ident()
-                or nome.split("+")[-1].strip() not in _DIGITAVEIS):
+        if self._chat_deixa(nome):
             return True
         self._chat_pedido.set()
         return self._chat_livre.wait(CHAT_ESPERA)
@@ -272,8 +279,10 @@ class Entrada:
         if not hwnd:
             return False
         nome = nome.strip().lower()
+        if not self._vez_no_chat(nome):
+            return False
         with self._trava:
-            if _user32.GetForegroundWindow() != hwnd:
+            if _user32.GetForegroundWindow() != hwnd or not self._chat_deixa(nome):
                 return False
             keyboard.press(nome)
             try:
@@ -298,8 +307,10 @@ class Entrada:
         dx, dy = self.h.desvio(raio)
         tx, ty = jogo.para_tela(x + dx, y + dy)
         nome = nome.strip().lower()
+        if not self._vez_no_chat(nome):
+            return False
         with self._trava, _FocoRapido(hwnd, self.h) as ok:
-            if not ok:
+            if not ok or not self._chat_deixa(nome):
                 return False
             pt = wintypes.POINT()
             _user32.GetCursorPos(ctypes.byref(pt))

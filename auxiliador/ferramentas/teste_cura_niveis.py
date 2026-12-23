@@ -96,11 +96,18 @@ def sequencia(n, mana_=0.5):
     cu.preparar(); cu.health = types.SimpleNamespace(fracao=lambda img: mn[0])
     return [t for _ in range(n) for t in rodar(0.3, mana_, limpar=False)]
 s = sequencia(10)
-check(s[:2] == ["f6", "f1"] and s.count("f6") <= 5, f"forte não sai com mana de sobra: usa a média ({s})")
+check(s[:3] == ["f6", "f6", "f1"] and s.count("f1") >= 3, f"forte não sai 2 vezes com mana de sobra: usa a média ({s})")
 check(set(cu.falhou) >= {"forte"} and not cu.falta_mana, "não confunde com falta de mana")
 cu.falhou = {"forte": time.monotonic() - 1}
 check(rodar(0.3, 0.5) == ["f6"], "passado o tempo, tenta a forte de novo")
 cfg.definir("cura_leve_ligada", False); cfg.definir("cura_forte_ligada", False)
+cfg.definir("cura_forte_ligada", True)
+cu.preparar(); cu.health = types.SimpleNamespace(fracao=lambda img: mn[0])
+s = []
+for mana_ in (0.5, 0.5, 0.34, 0.34, 0.18):   # só a 1ª falha; as outras gastam a mana
+    s += rodar(0.2, mana_, limpar=False)
+check(s == ["f6"] * 5 and not cu.falhou, f"uma falha só (atraso): continua na forte ({s})")
+cfg.definir("cura_forte_ligada", False)
 s = sequencia(6)
 check(s == ["f1"] * 6, f"um nível só: continua tentando, nunca fica sem curar ({s})")
 cfg.definir("cura_leve_ligada", True); cfg.definir("cura_forte_ligada", True)

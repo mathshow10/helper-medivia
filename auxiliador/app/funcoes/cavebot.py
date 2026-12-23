@@ -598,7 +598,8 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
     fazendo = None       # ação do ponto em andamento
     saltos = trocas = perto_escada = 0
     feita = None         # ponto cuja ação já foi feita e do qual ainda não avançou
-    sumiu = (None, 0)    # (ponto que não aparece no minimapa, vezes que já voltei por causa dele)
+    sumidos = {}         # ponto que não aparece no minimapa -> [vezes, pontos onde cheguei desde a última]
+    resta = (None, 0.0)  # (ponto, segundos que faltam do "esperar" cortado por uma luta)
     refeitas = 0         # ações recomeçadas depois de luta sem ter passado do ponto
     brigou = False       # houve luta no meio da ação
     nome_rota = ""
@@ -632,7 +633,8 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
             raise Parada("não tem rota gravada: ligue \"Cavebot: gravar rota\" e ande a volta antes")
         self.fazendo, self.piso, self.i = None, None, 0
         self.saltos = self.trocas = self.perto_escada = 0
-        self.feita, self.sumiu, self.refeitas, self.brigou = None, (None, 0), 0, False
+        self.feita, self.sumidos, self.refeitas, self.brigou = None, {}, 0, False
+        self.resta = (None, 0.0)
         self.mapa, self.t_mapa = None, 0.0
         self.mini = Minimapa()
         self.health = LeitorMana()
@@ -756,8 +758,7 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
         if self.perdido_desde is not None:
             self.log("achei a rota de novo", "ok")
         self.perdido, self.perdido_desde = 0, None
-        if self.sumiu[0] == self.i:
-            self.sumiu = (None, 0)
+        self.sumidos.pop(self.i, None)
         self.piso = self.andar_do(self.i)
         dist = math.hypot(*d)
         acao = self.acao_do(self.i)
@@ -772,6 +773,8 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
             chegou = tol
         if dist <= chegou:
             self.perto_escada = self.trocas = 0
+            for s in self.sumidos.values():
+                s[1].add(self.i)
             if acao is None:
                 self.proximo()  # quase lá: já segue para o próximo, sem parar
                 return 0.0
@@ -885,8 +888,12 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
             return 0.05
         novo = self.ponto_mais_perto(mm, MATCH_PONTO + 0.1, piso)
         if novo is not None:
-            self.sumiu = (self.i, self.sumiu[1] + 1 if self.sumiu[0] == self.i else 1)
-            if self.sumiu[1] > SUMIU_MAX:
+            s = self.sumidos.setdefault(self.i, [0, set()])
+            if len(s[1]) >= max(3, len(self.pontos) / 2):
+                s[0] = 0        # deu a volta mesmo assim: é só um ponto ruim no meio da rota
+            s[0] += 1
+            s[1].clear()
+            if s[0] > SUMIU_MAX:
                 raise Parada(f"o ponto {self.i + 1} não aparece no minimapa e eu volto sempre ao mesmo lugar: "
                              "buraco na rota (andou rápido demais ao gravar?). Grave a rota de novo")
             self.log(f"ponto {self.i + 1} sumiu do minimapa; o mais perto é o {novo + 1}: sigo dele", "aviso")
@@ -923,7 +930,7 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
         if i == 0 and self.i != 0:
             self.voltas += 1
             self.somar("voltas")
-        self.feita, self.sumiu, self.refeitas = None, (None, 0), 0
+        self.feita, self.sumidos, self.refeitas = None, {}, 0
         self.piso, self.i, self.fazendo = piso, i, None
         self.falhas_passo, self.desvios, self.perto_escada = 0, 0, 0
         self.perdido, self.perdido_desde = 0, None
@@ -952,6 +959,9 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
         self.brigou = False
         self.fazendo = {"acao": acao, "tentativas": 0, "vistas": 0, "andou": 0, "t": time.monotonic(),
                         "resta": acao.get("segundos", 0) * self.h.entre(0.9, 1.15)}
+        if acao["tipo"] == "esperar" and self.resta[0] == self.i:
+            self.fazendo["resta"] = self.resta[1]
+        self.resta = (None, 0.0)
         self.log(f"ponto {n}: {texto_acao(acao)}")
         return 0.05
 
@@ -974,23 +984,24 @@ class Cavebot(ComMapa, LacoRapido, Funcao):
         return math.hypot(*d) > self.cfg["cavebot_chegou"] + f["andou"] * (self.px_tile or 16)
 
     def refazer_acao(self):
-        self.refeitas += 1
+        if self.fazendo["acao"]["tipo"] == "esperar":
+            self.resta = (self.i, self.fazendo["resta"])   # continua de onde parou: não repete nada
+        else:
+            self.refeitas += 1
         if self.refeitas > REFAZER_MAX:
             raise Parada(f"ponto {self.i + 1}: a luta me tirou do lugar {self.refeitas} vezes no meio da ação")
-        self.log(f"a luta me tirou do ponto {self.i + 1}: volto para ele e recomeço a ação", "aviso")
+        self.log(f"a luta me tirou do ponto {self.i + 1}: volto para ele e continuo a ação", "aviso")
         self.fazendo = None
         self.falhas_passo = self.desvios = self.perto_escada = 0
         return 0.05
 
     def avancou(self):
-        """Vai deixar o ponto atual. Se ele fica à frente do ponto guardado (até meia volta), a rota andou
-        de verdade; atrás dele, só voltou por ter perdido o ponto seguinte."""
+        """Vai deixar o ponto atual. Se ele fica à frente do ponto da ação já feita (até meia volta), a rota
+        andou de verdade; atrás dele, só voltou por ter perdido o ponto seguinte."""
         n = len(self.pontos)
         if self.feita is not None and 1 <= (self.i - self.feita) % n <= n / 2:
             self.feita = None
-        if self.sumiu[0] is not None and (self.i - self.sumiu[0]) % n < n / 2:
-            self.sumiu = (None, 0)
-        self.refeitas = 0
+        self.refeitas, self.resta = 0, (None, 0.0)
 
     def fazer_acao(self, img, mm):
         f = self.fazendo

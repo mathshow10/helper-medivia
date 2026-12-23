@@ -393,6 +393,33 @@ for acao, conta in (({"tipo": "falar", "texto": "hi"}, ("digitar", "hi")), ({"ti
         parada(lambda: rodar(cb, lambda: False, 400), "buraco", f"buraco na rota ({len(rota)} pontos): para")
         check(m.feito.count(conta) == 1, f"{acao['tipo']}: 1 vez só ({m.feito.count(conta)})")
 
+f5 = {"tipo": "tecla", "tecla": "f5"}
+for texto, rota, acoes in (
+        ("passa 2 vezes no mesmo lugar, dois buracos", [(1, 23, 30), (1, 60, 60), (1, 23, 30), (1, 60, 63)], {1: f5, 3: f5}),
+        ("dois pontos colados com ação e buraco no 3", [(1, 30, 30), (1, 31, 30), (1, 65, 65)], {1: f5, 2: f5})):
+    m = Mundo()
+    fazer_rota(m, "b", rota, acoes)
+    m.por(*rota[0])
+    cb = cavebot(m, "b")
+    parada(lambda: rodar(cb, lambda: False, 600), "buraco", f"{texto}: para")
+    check(m.feito.count(("tecla", "f5")) <= 2 * (CB.SUMIU_MAX + 1), f"teto de repetições ({m.feito.count(('tecla', 'f5'))})")
+
+m = Mundo()
+m.paredes.update({(1, 32, y) for y in range(20, 45)})
+fazer_rota(m, "b", [(1, 30, 30), (1, 34, 30), (1, 65, 65)], {1: f5})
+m.por(1, 30, 30)
+cb = cavebot(m, "b")
+parada(lambda: rodar(cb, lambda: False, 600), "", "ponto bloqueado e buraco: para")
+
+m = Mundo()
+rota = [(1, 30, 30), (1, 34, 30), (1, 34, 31), (1, 34, 34), (1, 30, 34)]
+fazer_rota(m, "b", rota[:2] + [(1, 65, 65)] + rota[2:], {2: f5})   # ponto 3 estragado, o 4 é vizinho do 2
+m.por(1, 30, 30)
+cb = cavebot(m, "b")
+check(rodar(cb, lambda: cb.voltas >= 10, 1500) and m.feito.count(("tecla", "f5")) == 10,
+      f"um ponto ruim no meio não desliga a rota ({cb.voltas} voltas, {m.feito.count(('tecla', 'f5'))} ações)")
+
+m = Mundo()
 fazer_rota(m, "b", base, {2: {"tipo": "tecla", "tecla": "f5"}})
 m.por(1, 30, 30)
 cb = cavebot(m, "b")
@@ -429,6 +456,23 @@ def puxado():
 
 
 parada(puxado, "me tirou do lugar", "puxado toda vez: tem teto")
+
+CB.definir_acao("a", 2, {"tipo": "esperar", "segundos": 20})
+CB.definir_acao("a", 3, {"tipo": "passar"})
+m = Mundo()
+m.por(1, 30, 30)
+cb = cavebot(m, "a")
+puxoes, tempo = 0, RELOGIO[0]
+while cb.i != 2 and puxoes < 40:
+    rodar(cb, lambda: cb.fazendo is not None or cb.i == 2)
+    rodar(cb, lambda: cb.i == 2, 8)      # ~2,4 s de espera e outra luta puxa 2 tiles
+    if cb.i != 2:
+        puxoes += 1
+        cb.ataque_ocupado = lambda: True
+        cb.passo()
+        m.por(1, 31, 30)
+        cb.ataque_ocupado = lambda: False
+check(cb.i == 2 and puxoes > CB.REFAZER_MAX, f"esperar com {puxoes} lutas: continua de onde parou e segue a rota")
 
 # ---------------------------------------------------------------- fala interrompida
 CB.definir_acao("a", 2, {"tipo": "falar", "texto": "hi"})
@@ -503,6 +547,21 @@ esp, saiu, dig, depois = durante_a_fala("f1")
 check(saiu and esp < 0.6 and not depois, f"f1 sai na hora ({esp:.2f} s)")
 esp, saiu, dig, depois = durante_a_fala("r")
 check(saiu and esp < 0.8 and dig is None and depois, f"hotkey de letra: a fala para e ela sai com o chat fechado ({esp:.2f} s)")
+check(all(E.digitavel(t) for t in ("r", "5", "=", ";", "+", "space", "num 5", "shift+r"))
+      and not any(E.digitavel(t) for t in ("f1", "shift+f2", "ctrl+alt+f12", "home", "enter")), "quais teclas sairiam no texto")
+
+# a faca (tecla de letra, com o jogo em foco ou no ponto) também espera o chat fechar
+E._user32.GetForegroundWindow = lambda: 7
+E._user32.SetCursorPos = lambda *a: 1
+E._user32.GetCursorPos = lambda p: 1
+E._user32.GetAsyncKeyState = lambda b: 0
+jogo.para_tela = lambda x, y: (x, y)
+E.keyboard.press = lambda n: enviado.append(("press", n))
+for nome, usar in (("em foco", lambda: en.tecla_em_foco(jogo, "x")), ("no ponto", lambda: en.tecla_no_ponto(jogo, 5, 5, "x"))):
+    normal, en.tecla = en.tecla, lambda jogo, t: usar()
+    esp, saiu, dig, depois = durante_a_fala("r")
+    en.tecla = normal
+    check(saiu and dig is None and enviado.index("fechou") < enviado.index(("press", "x")), f"faca {nome}: sai com o chat fechado")
 E.CHAT_ESPERA = 0.1
 en.abrir_chat()
 r = []
