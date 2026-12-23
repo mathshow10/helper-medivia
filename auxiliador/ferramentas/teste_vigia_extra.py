@@ -636,7 +636,7 @@ check(n == [{"nome": "A", "funcoes": ["spear", "vigia"]}] and P.plano(n[0], [PF(
       and len(P.plano(n[0], [PF("spear"), PF("vigia")])[0]) == 1,
       "perfis: 'vigia' guardado dentro de um perfil antigo continua sem efeito no plano")
 check("vigia" not in P.resumo("A", [], [PF("spear")], []), "perfis: resumo não menciona o Vigia")
-check(P.SEMPRE == {"vigia"}, "perfis: SEMPRE continua sendo só o Vigia")
+check(P.SEMPRE == {"vigia", "avisos"}, "perfis: só o Vigia e os Alarmes ficam fora dos perfis")
 
 # ---------------------------------------------------------------- config.exemplo.json em dia com as chaves vigia_*
 ex = json.loads((RAIZ / "config.exemplo.json").read_text(encoding="utf-8"))

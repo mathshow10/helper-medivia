@@ -1,14 +1,15 @@
-"""Visual minimalista do Auxiliador: janela sem borda, translúcida e sempre por cima, para ficar
-na frente do client sem atrapalhar.
+"""Visual do Auxiliador (23/12, estilo RifBot): uma janela só, com tudo à vista em caixas por área.
 
-- Barra fina no topo: arraste por ela (ou pelo rodapé) para mover a janela.
-- ◐ NN%: transparência. Clique para trocar, ou gire a roda do mouse em cima da barra.
+- Duas colunas de caixas (Cura, Ataque, Treino, Placar | Ferramentas, Alarmes, Cavebot, Atalhos). Cada
+  função tem a sua marca de liga/desliga e os números mais usados ali mesmo; a engrenagem (ou o botão
+  direito na marca) abre os ajustes avançados dela (editores.py).
+- Barra no topo: arraste para mover. Perfil, opacidade (40% a 100%), compacto, ajustes gerais.
   Com "opaca com o mouse" ligado, a janela só fica translúcida quando o mouse sai de cima dela.
-- ▤ / ▭: modo compacto (só os liga/desliga e o status) ou completo (abas, ajustes, registro).
-- É o único visual do painel desde 09/12 (o clássico, de pedra, foi removido).
+- Modo compacto: janela pequena só com os liga/desliga por grupo; "completo" volta.
+- Faixa de baixo: quantas estão ligadas e o que a função debaixo do mouse está fazendo.
 
 Toda a lógica (ligar/desligar, salvar campos, teclas globais, fila de eventos) vem do Painel de
-janela.py; aqui fica a montagem da tela.
+janela.py; as peças (marca, campo, lista...) estão em componentes.py.
 """
 import os
 import sys
@@ -18,15 +19,18 @@ import tkinter as tk
 from .. import config as _config
 from .. import sessao as S
 from ..config import LOGS, Config
+from . import editores as E
 from . import janela as J
-from .widgets import Escala, misturar, px
+from .componentes import (C, MONO, NIVEL_COR, Botao, BotaoTexto, Campo, Deslizante, Dica, Escolha, Lista, Marca,
+                          Rolavel, cortar, f, fluir)
+from .widgets import Escala, px
 
 # Chaves do config que só o visual minimalista usa. Registradas aqui (e não em config.py) para
 # este visual ficar todo dentro de app/ui/: o config.json guarda e valida como as outras.
 CHAVES = {
-    "painel_alpha": (0.82, float, 0.25, 1.0, "Opacidade do painel minimalista (0.25 a 1)."),
+    "painel_alpha": (0.82, float, 0.4, 1.0, "Opacidade do painel (0.4 a 1)."),
     "painel_opaco_mouse": (True, bool, None, None, "Painel fica opaco com o mouse em cima."),
-    "painel_compacto": (False, bool, None, None, "Painel minimalista no modo compacto."),
+    "painel_compacto": (False, bool, None, None, "Painel no modo compacto."),
     "painel_geometria_mini": ("", str, None, None, "Posição do painel no modo compacto."),
     "painel_mini_altura": (210, int, 90, 1400, "Altura máxima da lista do modo compacto (px). "
                            "Passou disso, aparece a barra de rolagem."),
@@ -37,580 +41,155 @@ CHAVES = {
 for _k, _v in CHAVES.items():
     _config.ESQUEMA.setdefault(_k, _v)
 
-ALPHAS = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4)
+
+LARGURA = 800          # px (a 96 dpi) da janela completa
+LARGURA_MINI = 320
+AJUDA = "Passe o mouse numa função para ver o que ela está fazendo. Botão direito nela abre os ajustes."
+
+# Modo compacto: (grupo, [função ou chave liga/desliga do config, nome curto])
+COMPACTO = [
+    ("Cura", [("cura", "Cura"), ("paralisia", "Anti-paralyze"), ("shield", "Mana shield"),
+              ("cura_mana_ligada", "Poção de mana")]),
+    ("Ataque", [("ataque", "Auto-ataque"), ("area", "Magia de área"), ("kite", "Kite"), ("haste", "Utani hur")]),
+    ("Caçada", [("cavebot", "Cavebot"), ("ataque_lootear", "Lootear"), ("pele_loot", "Pele ao lootear"),
+                ("flecha", "Repor flecha"), ("loot_corpo", "Ir até o corpo"), ("pele", "Tirar pele"),
+                ("loot", "Loot raro"), ("placar", "Placar")]),
+    ("Treino", [("spear", "Ethereal Spear"), ("magia", "Magic Level"), ("conjurar", "Conjurar"),
+                ("offline", "Ciclo offline")]),
+    ("Ferramentas", [("comida", "Comida"), ("reconectar", "Reconectar"), ("vigia", "Vigia"),
+                     ("antiidle", "Anti-idle"), ("equipar", "Anel e amuleto")]),
+    ("Alarmes", [("alarme", "GM e PK"), ("avisos", "Alarmes"), ("aviso_player_ligado", "Player na tela"),
+                 ("aviso_msg_ligado", "Msg privada"), ("aviso_atacou_ligado", "Player atacou"),
+                 ("aviso_vida_ligado", "Vida baixa")]),
+]
 
 
-# ---------------------------------------------------------------- tema
-class C:
-    FUNDO = "#131518"
-    BARRA = "#0e1012"
-    CARTAO = "#1a1d21"
-    CARTAO_HOVER = "#1f2328"
-    CAMPO = "#0f1113"
-    LINHA = "#262a30"
-    TEXTO = "#e4e6e9"
-    SUAVE = "#9aa1aa"
-    APAGADO = "#5f6670"
-    ACENTO = "#4cc38a"      # verde: ligado
-    AMARELO = "#e8b949"
-    VERMELHO = "#e5534b"
-    AZUL = "#6ea8fe"
-    TRILHO = "#30353c"
+# ---------------------------------------------------------------- uma função na tela
+class Espelho:
+    """O mesmo ajuste pode aparecer em mais de um lugar (caixa, janela de ajustes, compacto): muda
+    todos juntos. Guarda só os que ainda existem."""
 
-
-FONTE = "Segoe UI"
-MONO = "Consolas"
-
-
-def f(tam, forte=False):
-    return (FONTE, tam, "bold") if forte else (FONTE, tam)
-
-
-NIVEL_COR = {"ok": C.ACENTO, "aviso": C.AMARELO, "erro": C.VERMELHO, "info": C.SUAVE}
-
-
-def cortar(texto, n):
-    texto = " ".join(str(texto).split())
-    return texto if len(texto) <= n else texto[:n - 1] + "…"
-
-
-# ---------------------------------------------------------------- componentes
-class Chave(tk.Canvas):
-    """Interruptor em pílula (liga/desliga)."""
-
-    def __init__(self, pai, ao_mudar, bg, pequeno=False):
-        self.w, self.h = {False: (px(34), px(18)), True: (px(28), px(15)), "mini": (px(22), px(12))}[pequeno]
-        super().__init__(pai, width=self.w, height=self.h, bg=bg, highlightthickness=0, cursor="hand2")
-        self.ao_mudar = ao_mudar
-        self.valor = False
-        self.cor_on = C.ACENTO
-        self.hover = False
-        self.bind("<Button-1>", lambda e: self.ao_mudar(not self.valor))
-        self.bind("<Enter>", lambda e: self._hover(True))
-        self.bind("<Leave>", lambda e: self._hover(False))
-        self.desenhar()
-
-    def _hover(self, v):
-        self.hover = v
-        self.desenhar()
-
-    def definir(self, valor, cor=None):
-        cor = cor or C.ACENTO
-        if valor != self.valor or cor != self.cor_on:
-            self.valor, self.cor_on = valor, cor
-            self.desenhar()
-
-    def desenhar(self):
-        self.delete("all")
-        w, h = self.w, self.h
-        r = h / 2
-        trilho = self.cor_on if self.valor else (misturar(C.TRILHO, "#ffffff", 0.08) if self.hover else C.TRILHO)
-        self.create_oval(0, 0, h, h, fill=trilho, outline="")
-        self.create_oval(w - h, 0, w, h, fill=trilho, outline="")
-        self.create_rectangle(r, 0, w - r, h, fill=trilho, outline="")
-        m = px(2)
-        x = w - h + m if self.valor else m
-        self.create_oval(x, m, x + h - 2 * m, h - m, fill="#ffffff" if self.valor else "#c3c8ce", outline="")
-
-
-class BotaoTexto(tk.Label):
-    """Botão plano só de texto/ícone (realça com o mouse)."""
-
-    def __init__(self, pai, texto, comando, bg, fg=None, fg_hover=None, tam=9, forte=False, **kw):
-        super().__init__(pai, text=texto, bg=bg, fg=fg or C.SUAVE, font=f(tam, forte), cursor="hand2",
-                         padx=kw.pop("padx", px(6)), pady=kw.pop("pady", px(2)), **kw)
-        self.comando = comando
-        self.fg_normal = fg or C.SUAVE
-        self.fg_hover = fg_hover or C.TEXTO
-        self.bind("<Enter>", lambda e: self.config(fg=self.fg_hover))
-        self.bind("<Leave>", lambda e: self.config(fg=self.fg_normal))
-        self.bind("<ButtonRelease-1>", self._soltar)
-
-    def _soltar(self, e):
-        if 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height():
-            self.comando()
-
-    def cor(self, fg):
-        self.fg_normal = fg
-        self.config(fg=fg)
-
-
-class Dica:
-    """Tooltip discreto. `texto` pode ser uma função: aí ele é refeito a cada segundo enquanto a
-    dica está aberta (status que muda, como a mana)."""
-
-    def __init__(self, widget, texto, espera=500):
-        self.widget, self.texto, self.espera = widget, texto, espera
-        self.janela = None
-        self.lbl = None
-        self._id = None
-        self._vivo = None
-        widget.bind("<Enter>", self._agendar, add="+")
-        widget.bind("<Leave>", self._esconder, add="+")
-        widget.bind("<ButtonPress>", self._esconder, add="+")
-
-    def _agendar(self, _):
-        self._id = self.widget.after(self.espera, self._mostrar)
-
-    def _texto(self):
-        if not callable(self.texto):
-            return self.texto
-        try:
-            return self.texto()
-        except Exception:
-            return ""
-
-    def _mostrar(self):
-        self._id = None
-        texto = self._texto()
-        if self.janela or not texto:
-            return
-        x = self.widget.winfo_rootx() + px(6)
-        y = self.widget.winfo_rooty() + self.widget.winfo_height() + px(4)
-        self.janela = tw = tk.Toplevel(self.widget)
-        tw.wm_overrideredirect(True)
-        tw.attributes("-topmost", True)
-        tw.configure(bg=C.LINHA)
-        self.lbl = tk.Label(tw, text=texto, bg=C.BARRA, fg=C.TEXTO, font=f(8), justify="left",
-                            wraplength=px(260), padx=px(8), pady=px(5))
-        self.lbl.pack(padx=1, pady=1)
-        tw.wm_geometry(f"+{x}+{y}")
-        if callable(self.texto):
-            self._vivo = self.widget.after(1000, self._refazer)
-
-    def _refazer(self):
-        self._vivo = None
-        if not self.janela:
-            return
-        texto = self._texto()
-        if not texto:
-            return self._esconder()
-        if texto != self.lbl.cget("text"):
-            self.lbl.config(text=texto)
-        self._vivo = self.widget.after(1000, self._refazer)
-
-    def _esconder(self, _=None):
-        for nome in ("_id", "_vivo"):
-            if getattr(self, nome):
-                self.widget.after_cancel(getattr(self, nome))
-                setattr(self, nome, None)
-        if self.janela:
-            self.janela.destroy()
-            self.janela = None
-
-
-class Campo(tk.Frame):
-    """Caixa de texto plana. Salva com Enter ou ao sair do campo (mesmo contrato do clássico)."""
-
-    def __init__(self, pai, valor, ao_salvar, dica="", bg=C.CARTAO, largura=6):
-        super().__init__(pai, bg=bg)
-        self.ao_salvar = ao_salvar
-        self.e = tk.Entry(self, width=largura, bg=C.CAMPO, fg=C.TEXTO, insertbackground=C.TEXTO,
-                          relief="flat", bd=0, font=f(9), justify="center", highlightthickness=1,
-                          highlightbackground=C.LINHA, highlightcolor=C.ACENTO)
-        self.e.pack(fill="x", ipady=px(2))
-        self.definir(valor)
-        self.e.bind("<Return>", lambda ev: self._salvar())
-        self.e.bind("<FocusOut>", lambda ev: self._salvar())
-        if dica:
-            Dica(self.e, dica)
+    def __init__(self):
+        self.pecas = []
 
     def definir(self, valor):
-        self.e.delete(0, "end")
-        self.e.insert(0, "" if valor is None else str(valor))
-
-    def _salvar(self):
-        ok, final = self.ao_salvar(self.e.get())
-        self.definir(final)
-        if ok is None:
-            return
-        self.e.config(highlightbackground=C.ACENTO if ok else C.VERMELHO)
-        self.after(700, lambda: self.e.config(highlightbackground=C.LINHA))
+        self.pecas = [w for w in self.pecas if w.winfo_exists()]
+        for w in self.pecas:
+            w.definir(bool(valor) if isinstance(w, Marca) else valor)
 
 
-class Rolavel(tk.Frame):
-    """Área com rolagem vertical e barra fina que só aparece quando precisa."""
-
-    def __init__(self, pai, bg=C.FUNDO):
-        super().__init__(pai, bg=bg)
-        self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
-        self.barra = tk.Canvas(self, width=px(4), bg=bg, highlightthickness=0, bd=0)
-        self.interno = tk.Frame(self.canvas, bg=bg)
-        self._janela = self.canvas.create_window(0, 0, window=self.interno, anchor="nw")
-        self.canvas.configure(yscrollcommand=self._barra_set)
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.lo, self.hi = 0.0, 1.0
-        self.interno.bind("<Configure>", self._ajustar)
-        self.canvas.bind("<Configure>", self._ajustar)
-        self.barra.bind("<Configure>", lambda e: self._desenhar_barra())
-        self.barra.bind("<B1-Motion>", self._arrastar)
-        self.barra.bind("<Button-1>", self._arrastar)
-        self.bind_all("<MouseWheel>", self._roda, add="+")
-
-    def _barra_set(self, lo, hi):
-        self.lo, self.hi = float(lo), float(hi)
-        self._desenhar_barra()
-
-    def _desenhar_barra(self):
-        self.barra.delete("all")
-        h, w = self.barra.winfo_height(), self.barra.winfo_width()
-        y0, y1 = self.lo * h, max(self.lo * h + px(20), self.hi * h)
-        self.barra.create_rectangle(0, y0, w, min(h, y1), fill=C.TRILHO, outline="")
-
-    def _arrastar(self, ev):
-        self.canvas.yview("moveto", max(0.0, ev.y / max(1, self.barra.winfo_height()) - (self.hi - self.lo) / 2))
-
-    def _ajustar(self, _=None):
-        self.canvas.itemconfigure(self._janela, width=self.canvas.winfo_width())
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
-        precisa = self.interno.winfo_reqheight() > self.canvas.winfo_height()
-        if precisa and not self.barra.winfo_manager():
-            self.barra.pack(side="right", fill="y", padx=(px(3), 0))
-        elif not precisa and self.barra.winfo_manager():
-            self.barra.pack_forget()
-            self.canvas.yview_moveto(0)
-
-    def _roda(self, ev):
-        w = self.winfo_containing(ev.x_root, ev.y_root)
-        while w is not None and w is not self:
-            w = w.master
-        if w is self and self.barra.winfo_manager():
-            self.canvas.yview_scroll(int(-ev.delta / 120), "units")
-
-
-class Abas(tk.Frame):
-    """Abas só de texto, com um traço embaixo da marcada e o número de funções ligadas."""
-
-    def __init__(self, pai, abas, valor, ao_mudar, bg=C.FUNDO):
-        super().__init__(pai, bg=bg)
-        self.ao_mudar = ao_mudar
-        self.itens = {}
-        for i, (chave, texto) in enumerate(abas):
-            caixa = tk.Frame(self, bg=bg, cursor="hand2")
-            caixa.grid(row=0, column=i, sticky="nsew")
-            self.columnconfigure(i, weight=1)
-            lbl = tk.Label(caixa, text=texto, bg=bg, font=f(9), cursor="hand2", pady=px(4))
-            lbl.pack(fill="x")
-            traco = tk.Frame(caixa, height=px(2), bg=bg)
-            traco.pack(fill="x", padx=px(6))
-            for w in (caixa, lbl, traco):
-                w.bind("<Button-1>", lambda e, k=chave: self.escolher(k))
-                w.bind("<Enter>", lambda e, k=chave: self._pintar(k, True))
-                w.bind("<Leave>", lambda e, k=chave: self._pintar(k, False))
-            self.itens[chave] = {"lbl": lbl, "traco": traco, "texto": texto, "n": 0, "bg": bg}
-        tk.Frame(self, height=1, bg=C.LINHA).grid(row=1, column=0, columnspan=len(abas), sticky="ew")
-        self.valor = None
-        self.definir(valor)
-
-    def _pintar(self, chave, hover=False):
-        it = self.itens[chave]
-        marcada = chave == self.valor
-        fg = C.TEXTO if marcada or hover else C.SUAVE
-        it["lbl"].config(fg=fg, font=f(9, marcada),
-                         text=it["texto"] + (f" {it['n']}" if it["n"] else ""))
-        it["traco"].config(bg=C.ACENTO if marcada else it["bg"])
-
-    def definir(self, valor):
-        self.valor = valor
-        for k in self.itens:
-            self._pintar(k)
-
-    def contar(self, chave, n):
-        if chave in self.itens and self.itens[chave]["n"] != n:
-            self.itens[chave]["n"] = n
-            self._pintar(chave)
-
-    def escolher(self, chave):
-        if chave != self.valor:
-            self.definir(chave)
-            self.ao_mudar(chave)
-
-
-class Seletor(tk.Frame):
-    """Opções lado a lado (só uma marcada)."""
-
-    def __init__(self, pai, opcoes, valor, ao_mudar, bg=C.CARTAO):
-        super().__init__(pai, bg=C.LINHA)
-        self.ao_mudar = ao_mudar
-        self.botoes = {}
-        for i, (chave, texto) in enumerate(opcoes):
-            b = tk.Label(self, text=texto, font=f(8), cursor="hand2", pady=px(3))
-            b.grid(row=0, column=i, sticky="nsew", padx=(1 if i == 0 else 0, 1), pady=1)
-            self.columnconfigure(i, weight=1, uniform="op")
-            b.bind("<Button-1>", lambda e, k=chave: self.escolher(k))
-            self.botoes[chave] = b
-        self.definir(valor)
-
-    def definir(self, valor):
-        self.valor = valor
-        for k, b in self.botoes.items():
-            b.config(bg=C.TRILHO if k == valor else C.CAMPO, fg=C.TEXTO if k == valor else C.SUAVE,
-                     font=f(8, k == valor))
-
-    def escolher(self, chave):
-        if chave != self.valor:
-            self.definir(chave)
-            self.ao_mudar(chave)
-
-
-def fluir(pai, filhos, largura):
-    """Põe os filhos lado a lado e quebra a linha quando não cabem (o painel é estreito)."""
-    if largura < 20:
-        return
-    gx, gy = px(5), px(4)
-    linhas, atual, x = [], [], 0
-    for w in filhos:
-        if isinstance(w, tk.Label):
-            w.config(wraplength=largura)
-        rw = w.winfo_reqwidth()
-        if atual and x + rw > largura:
-            linhas.append(atual)
-            atual, x = [], 0
-        atual.append(w)
-        x += rw + gx
-    if atual:
-        linhas.append(atual)
-    y = 0
-    for linha in linhas:
-        alt = max(w.winfo_reqheight() for w in linha)
-        x = 0
-        for w in linha:
-            w.place(x=x, y=y + (alt - w.winfo_reqheight()) // 2)
-            x += w.winfo_reqwidth() + gx
-        y += alt + gy
-    altura = max(1, y - gy)
-    if int(pai.cget("height")) != altura:
-        pai.config(height=altura)
-
-
-# ---------------------------------------------------------------- cartão
 class Cartao:
-    """Uma função (ou o cartão "Jeito de agir"). Tem duas caras: o cartão do modo completo e a
-    linha do modo compacto. Mantém a mesma interface do Cartao clássico que o Painel usa:
-    definir_estado, definir_status, atualizar_stats, entradas, aberto, nivel, lbl_status, ponto."""
+    """Uma função do helper na tela: as marcas de liga/desliga dela (caixa e compacto), os campos, o
+    status e a contagem. O Painel (janela.py) fala com ela por definir_estado, definir_status,
+    atualizar_stats e entradas."""
 
-    def __init__(self, painel, pai, titulo, descricao, linhas, funcao=None, montar_extra=None):
-        self.painel, self.funcao, self.linhas = painel, funcao, linhas
-        self.nivel = "off"
+    def __init__(self, painel, funcao):
+        self.painel, self.funcao = painel, funcao
+        self.nivel, self.texto_status, self.texto_stats = "off", "desligada", ""
         self.entradas = {}
-        self.aberto = False
-        self.texto_status = "desligada"
-        self.linha_mini = None
+        self.marcas = []
+        self.linhas_status = []   # rótulos que repetem o status (última linha da caixa)
 
-        self.frame = fr = tk.Frame(pai, bg=C.CARTAO, highlightthickness=1, highlightbackground=C.LINHA)
-        cab = tk.Frame(fr, bg=C.CARTAO)
-        cab.pack(fill="x", padx=px(10), pady=(px(7), px(5)))
-        self.ponto = tk.Label(cab, text="●", bg=C.CARTAO, fg=C.APAGADO, font=f(8))
-        self.lbl_nome = tk.Label(cab, text=titulo, bg=C.CARTAO, fg=C.TEXTO, font=f(9, True))
-        if funcao:
-            self.ponto.pack(side="left", padx=(0, px(5)))
-        self.lbl_nome.pack(side="left")
-        if descricao:
-            Dica(self.lbl_nome, descricao)
-        if funcao:
-            self.chave = Chave(cab, lambda v: painel.alternar(funcao, v), bg=C.CARTAO)
-            self.chave.pack(side="right")
-        if linhas:
-            self.btn_ajustes = BotaoTexto(cab, "⚙", self.alternar_ajustes, bg=C.CARTAO, tam=10,
-                                          fg=C.APAGADO)
-            self.btn_ajustes.pack(side="right", padx=(0, px(6)))
-            Dica(self.btn_ajustes, "Ajustes desta função")
+    # ----- montagem -----
+    def marca(self, pai, texto=None, bg=C.CARTAO, tam=9, forte=False):
+        m = Marca(pai, texto or self.funcao.nome, lambda v: self.painel.alternar(self.funcao, v), bg=bg, tam=tam,
+                  forte=forte)
+        m.ao_passar(lambda: self.painel.mostrar_ajuda(self))
+        m.direito(self.ajustar)
+        self.marcas.append(m)
+        return m
 
-        self.corpo = corpo = tk.Frame(fr, bg=C.CARTAO)
-        corpo.pack(fill="x", padx=px(10), pady=(0, px(3)))
-        self._quebrar = []
-        if funcao:
-            self.lbl_status = tk.Label(corpo, text="desligada", bg=C.CARTAO, fg=C.APAGADO, font=f(8),
-                                       anchor="w", justify="left")
-            self._quebrar.append(self.lbl_status)
-            self.lbl_stats = tk.Label(corpo, text="", bg=C.CARTAO, fg=C.APAGADO, font=f(7), anchor="w",
-                                      justify="left")
-            self._quebrar.append(self.lbl_stats)
-            for w in (self.lbl_status, self.lbl_stats):
-                Dica(w, self.texto_dica, espera=400)
-        else:
-            self.lbl_status = tk.Label(corpo)  # o geral não tem status
-            d = tk.Label(corpo, text=descricao, bg=C.CARTAO, fg=C.SUAVE, font=f(8), anchor="w",
-                         justify="left")
-            d.pack(fill="x")
-            self._quebrar.append(d)
-        corpo.bind("<Configure>", self._ajustar_quebra)
-        if montar_extra:
-            montar_extra(corpo)
+    def engrenagem(self, pai, bg=C.CARTAO):
+        b = BotaoTexto(pai, "⚙", self.ajustar, bg=bg, fg=C.APAGADO, tam=8, padx=px(1), pady=0)
+        Dica(b, f"Ajustes avançados: {self.funcao.nome}")
+        return b
 
-        if not linhas:
-            return
-        self.ajustes = tk.Frame(fr, bg=C.CARTAO)
-        tk.Frame(self.ajustes, height=1, bg=C.LINHA).pack(fill="x", pady=(0, px(6)))
-        if funcao and descricao:  # no modo completo a explicação fica junto dos ajustes
-            d = tk.Label(self.ajustes, text=descricao, bg=C.CARTAO, fg=C.APAGADO, font=f(8), anchor="w",
-                         justify="left")
-            d.pack(fill="x", padx=px(10), pady=(0, px(6)))
-            self._quebrar.append(d)
-        for itens in linhas:
-            self._frase(itens)
-        aberto = (funcao.chave if funcao else "geral") in painel.cfg["painel_abertos"]
-        self.aberto = not aberto
-        self.alternar_ajustes(salvar=False)
+    def ajustar(self):
+        if self.funcao.ajustes:
+            self.painel.abrir_janela("ajustes:" + self.funcao.chave, lambda: E.Ajustes(self.painel, self))
 
-    def pack(self, **kw):
-        self.frame.pack(**kw)
+    def registrar(self, chave, peca):
+        self.entradas.setdefault(chave, Espelho()).pecas.append(peca)
+        return peca
 
-    def _ajustar_quebra(self, ev):
-        for lbl in self._quebrar:
-            lbl.config(wraplength=max(px(150), ev.width - px(4)))
+    def campo(self, pai, chave, largura=4, bg=C.CARTAO):
+        return self.registrar(chave, Campo(pai, self.painel.cfg.get(chave),
+                              lambda t: self.painel.salvar_campo(chave, t, self.funcao), bg=bg,
+                              dica=self.painel.cfg.descricao(chave), largura=largura))
 
-    def _frase(self, itens):
-        if len(itens) == 1 and itens[0].startswith("~"):
-            lbl = tk.Label(self.ajustes, text=itens[0][1:], bg=C.CARTAO, fg=C.APAGADO, font=f(7),
-                           anchor="w", justify="left")
-            lbl.pack(fill="x", padx=px(10), pady=(0, px(5)))
-            self._quebrar.append(lbl)
-            return
-        cfg = self.painel.cfg
-        bloco = tk.Frame(self.ajustes, bg=C.CARTAO, height=px(24))
-        bloco.pack(fill="x", padx=px(10), pady=(0, px(5)))
-        filhos = []
-        for item in itens:
-            if item in cfg._d and _config.ESQUEMA.get(item, (None, None))[1] is bool:
-                c = Chave(bloco, None, bg=C.CARTAO, pequeno="mini")
+    def chave(self, pai, chave, texto, bg=C.CARTAO, tam=9):
+        """Marca de um ajuste liga/desliga do config (ex.: poção de vida dentro da Cura)."""
+        def mudar(v):
+            tipo = _config.ESQUEMA[chave][1]
+            _, final = self.painel.salvar_campo(chave, v if tipo is bool else int(v), self.funcao)
+            self.entradas[chave].definir(final)
+            self.painel.mudou_chave(self, chave, bool(final))
+        m = Marca(pai, texto, mudar, bg=bg, tam=tam)
+        m.definir(bool(self.painel.cfg.get(chave)), fraca=not self.funcao.ligada)
+        m.ao_passar(lambda: self.painel.mostrar_info(self.painel.cfg.descricao(chave)))
+        m.direito(self.ajustar)
+        return self.registrar(chave, m)
 
-                def mudar(v, k=item, c=c):
-                    ok, final = self.painel.salvar_campo(k, "sim" if v else "não", self.funcao)
-                    c.definir(bool(final))
-                c.ao_mudar = mudar
-                c.definir(bool(cfg.get(item)))
-                if cfg.descricao(item):
-                    Dica(c, cfg.descricao(item))
-                self.entradas[item] = c
-                filhos.append(c)
-            elif item in cfg._d and not item.startswith("~") and " " not in item:
-                c = Campo(bloco, cfg.get(item),
-                          lambda texto, k=item: self.painel.salvar_campo(k, texto, self.funcao),
-                          bg=C.CARTAO, dica=cfg.descricao(item), largura=J.LARGURA_CAMPO.get(item, 5))
-                self.entradas[item] = c
-                filhos.append(c)
-            elif item:
-                filhos.append(tk.Label(bloco, text=item, bg=C.CARTAO, fg=C.SUAVE, font=f(8), anchor="w",
-                                       justify="left"))
-        bloco.bind("<Configure>", lambda e: fluir(bloco, filhos, e.width))
+    # ----- estado -----
+    def cor(self):
+        if self.nivel == "erro":
+            return C.VERMELHO
+        if self.funcao.ligada and self.painel.ctx.pausado.is_set():
+            return C.AMARELO
+        return C.ACENTO
 
-    def alternar_ajustes(self, salvar=True):
-        self.aberto = not self.aberto
-        if self.aberto:
-            self.ajustes.pack(fill="x", pady=(0, px(6)))
-            self.btn_ajustes.cor(C.ACENTO)
-        else:
-            self.ajustes.pack_forget()
-            self.btn_ajustes.cor(C.APAGADO)
-        if salvar:
-            self.painel.lembrar_abertos()
-
-    # ----- linha do modo compacto -----
-    def montar_linha(self, pai):
-        f_ = self.funcao
-        lin = tk.Frame(pai, bg=C.FUNDO)
-        lin.pack(fill="x")
-        self.mini_ponto = tk.Label(lin, text="●", bg=C.FUNDO, fg=C.APAGADO, font=f(6), pady=0)
-        self.mini_ponto.pack(side="left", padx=(0, px(3)))
-        self.mini_chave = Chave(lin, lambda v: self.painel.alternar(f_, v), bg=C.FUNDO, pequeno="mini")
-        self.mini_chave.pack(side="right")
-        txt = tk.Frame(lin, bg=C.FUNDO)
-        txt.pack(side="left", fill="x", expand=True)
-        self.mini_nome = tk.Label(txt, text=f_.nome, bg=C.FUNDO, fg=C.SUAVE, font=f(8), anchor="w", pady=0)
-        self.mini_nome.pack(fill="x")
-        self.mini_status = tk.Label(txt, text="", bg=C.FUNDO, fg=C.APAGADO, font=f(7), anchor="w", pady=0)
-        self.linha_mini = lin
-        for w in (lin, txt, self.mini_nome, self.mini_status, self.mini_ponto):
-            self.painel.arrastavel(w)
-        Dica(self.mini_nome, lambda: self.texto_dica() if f_.ligada or self.nivel == "erro"
-             else f_.descricao, espera=700)
-        Dica(self.mini_status, self.texto_dica, espera=400)
-        self._pintar_mini()
-
-    def _mostrar_status(self):
-        """No cartão, status e contagem só aparecem com a função ligada (ou parada com erro)."""
-        mostrar = self.funcao.ligada or self.nivel == "erro"
-        for lbl, tem in ((self.lbl_status, mostrar), (self.lbl_stats, mostrar and self.lbl_stats.cget("text"))):
-            if tem and not lbl.winfo_manager():
-                if lbl is self.lbl_status and self.lbl_stats.winfo_manager():
-                    lbl.pack(fill="x", before=self.lbl_stats)
-                else:
-                    lbl.pack(fill="x")
-            elif not tem and lbl.winfo_manager():
-                lbl.pack_forget()
-
-    def _pintar_mini(self):
-        if self.funcao:
-            self._mostrar_status()
-        if not self.linha_mini:
-            return
-        f_ = self.funcao
-        ligada = f_.ligada
-        cor = self.ponto.cget("fg")
-        self.mini_ponto.config(fg=cor)
-        self.mini_chave.definir(ligada, self.chave.cor_on)
-        self.mini_nome.config(fg=C.TEXTO if ligada else C.SUAVE)
+    def pintar(self):
+        ligada = self.funcao.ligada
+        for m in self.marcas:
+            m.definir(ligada, self.cor())
+        for e in self.entradas.values():   # as marcas de dentro ficam fracas com a função desligada
+            for w in e.pecas:
+                if isinstance(w, Marca) and w.winfo_exists():
+                    w.definir(w.valor, fraca=not ligada)
         mostrar = ligada or self.nivel == "erro"
-        if mostrar:
-            self.mini_status.config(text=cortar(self.texto_status, 34),
-                                    fg=NIVEL_COR.get(self.nivel, C.SUAVE) if self.nivel != "ok" else C.SUAVE)
-            if not self.mini_status.winfo_manager():
-                self.mini_status.pack(fill="x")
-        elif self.mini_status.winfo_manager():
-            self.mini_status.pack_forget()
+        cor = NIVEL_COR.get(self.nivel, C.SUAVE) if self.nivel in ("aviso", "erro") else C.SUAVE
+        for lbl, vazio in self.linhas_status:
+            lbl.config(text=self.texto_status if mostrar else vazio, fg=cor if mostrar else C.APAGADO)
 
-    def texto_dica(self):
-        """Dica com o status inteiro (no compacto ele aparece cortado), a contagem e os detalhes
-        que a função dá (ex.: em que mana o Conjurar vai conjurar)."""
-        fn = self.funcao
-        if not fn or not (fn.ligada or self.nivel == "erro"):
-            return ""
-        linhas = [fn.nome, self.texto_status]
-        try:
-            linhas += fn.detalhes()
-        except Exception:
-            pass
-        stats = self.lbl_stats.cget("text")
-        if stats:
-            linhas.append(stats)
-        return "\n".join(linhas)
-
-    # ----- interface usada pelo Painel -----
     def definir_estado(self, ligada, nivel=None):
-        if not self.funcao:
-            return
-        if ligada:
-            cor = C.AMARELO if self.painel.ctx.pausado.is_set() else C.ACENTO
-        elif nivel == "erro":
-            cor = C.VERMELHO
-        else:
-            cor = C.APAGADO
-        self.chave.definir(ligada, C.AMARELO if ligada and cor == C.AMARELO else C.ACENTO)
-        self.ponto.config(fg=cor)
-        self.lbl_nome.config(fg=C.TEXTO)
-        self._pintar_mini()
+        self.nivel = "erro" if nivel == "erro" else ("ok" if self.nivel == "erro" or self.nivel == "off" else self.nivel)
+        self.pintar()
 
     def definir_status(self, texto, nivel):
-        cor = NIVEL_COR.get(nivel, C.SUAVE)
-        self.nivel = nivel
-        self.texto_status = texto
-        self.lbl_status.config(text=texto, fg=C.SUAVE if nivel == "ok" else cor)
-        if self.funcao and (self.funcao.ligada or nivel == "erro"):
-            self.ponto.config(fg=C.ACENTO if nivel == "ok" else cor)
-        self._pintar_mini()
+        self.nivel, self.texto_status = nivel, " ".join(str(texto).split())
+        self.pintar()
+        self.painel.refazer_ajuda(self)
 
     def atualizar_stats(self):
         fn = self.funcao
-        if not fn or not fn.inicio:
+        if not fn.inicio:
             return
         partes = [f"{k} ×{v}" if k.isupper() else f"{k} {v}" for k, v in fn.stats.items()]
         if fn.ligada:
             partes.append(f"há {J.duracao(time.time() - fn.inicio)}")
-        self.lbl_stats.config(text="  ·  ".join(partes))
-        self._mostrar_status()
-        if self.linha_mini and fn.ligada and self.nivel == "ok" and partes:
-            self.mini_status.config(text=cortar(self.texto_status + "  ·  " + partes[-1], 36))
+        self.texto_stats = "  ·  ".join(partes)
+
+    def texto_dica(self):
+        """Status inteiro, contagem e os detalhes que a função dá (ex.: em que mana o Conjurar conjura)."""
+        fn = self.funcao
+        if not (fn.ligada or self.nivel == "erro"):
+            return ""
+        linhas = [f"{fn.nome}: {self.texto_status}"]
+        try:
+            linhas += fn.detalhes()
+        except Exception:
+            J.log_arquivo.exception("[%s] detalhes", fn.nome)
+        if self.texto_stats:
+            linhas.append(self.texto_stats)
+        return "\n".join(linhas)
+
+
+class Geral:
+    """Os ajustes que não são de nenhuma função (jeito de agir, janela do jogo). A janela deles é
+    editores.Geral; aqui só ficam os campos abertos, para o Painel atualizar."""
+
+    def __init__(self):
+        self.entradas = {}
 
 
 # ---------------------------------------------------------------- perfis
@@ -858,6 +437,9 @@ class PainelMinimalista(J.Painel):
         self.jogo = J.tela.JanelaJogo(self.cfg["janela"])
         self._mouse_dentro = None
         self._arraste = None
+        self.janelas = {}          # janelas de ajustes abertas: nome -> objeto com .top e .fechar()
+        self.ajuda_de = None       # Cartao mostrado na faixa de baixo
+        self.compacto_ligado = None
 
         self.raiz = tk.Tk()
         Escala.iniciar(self.raiz)
@@ -870,47 +452,30 @@ class PainelMinimalista(J.Painel):
 
         self.casca = tk.Frame(self.raiz, bg=C.FUNDO)
         self.casca.pack(fill="both", expand=True, padx=1, pady=1)
+        self.carregar_perfis()
+        self.ultimo_perfil = None
+        self.editor_perfil = None
+        self.cartao_geral = Geral()
+        self.cartoes = {fn: Cartao(self, fn) for fn in self.funcoes}
+        self.por_chave = {fn.chave: c for fn, c in self.cartoes.items()}
+        self.lbl_sessao = tk.Label(self.raiz)   # guarda o resumo das teclas globais (não aparece)
         self.montar_barra_titulo()
         self.completo = tk.Frame(self.casca, bg=C.FUNDO)
         self.compacto = tk.Frame(self.casca, bg=C.FUNDO)
 
-        # ---- modo completo
         self.montar_rodape()
         self.montar_log()
-        self.carregar_perfis()
-        self.ultimo_perfil = None
-        self.editor_perfil = None
+        self.montar_faixa()
         self.barras_perfis = [BarraPerfis(self, self.completo)]
-        self.barras_perfis[0].pack(fill="x", padx=px(8), pady=(px(6), 0))
-        self.abas = Abas(self.completo, J.ABAS, self.cfg["painel_aba"], self.mostrar_aba)
-        self.abas.pack(fill="x", padx=px(8), pady=(px(2), px(8)))
-        self.paginas = {chave: Rolavel(self.completo) for chave, _ in J.ABAS}
-        self.aba_atual = None
-        for fn in self.funcoes:
-            c = Cartao(self, self.paginas[J.aba_de(fn)].interno, fn.nome, fn.descricao, fn.ajustes, fn)
-            c.pack(fill="x", pady=(0, px(6)))
-            self.cartoes[fn] = c
-        ferr = self.paginas["ferramentas"].interno
-        self.cartao_geral = Cartao(self, ferr, "Jeito de agir",
-                                   "Quanto tempo ele espera antes de apertar ou clicar. Os tempos nunca "
-                                   "se repetem iguais, pra não parecer robô.", J.LINHAS_GERAIS,
-                                   montar_extra=self.montar_ritmo)
-        self.cartao_geral.pack(fill="x", pady=(0, px(6)))
-        self.montar_cartao_visual(ferr)
-        for chave, _ in J.ABAS:
-            if not any(J.aba_de(fn) == chave for fn in self.funcoes) and J.ABA_VAZIA.get(chave):
-                self.cartao_vazio(self.paginas[chave].interno, J.ABA_VAZIA[chave])
-        self.mostrar_aba(self.cfg["painel_aba"] if self.cfg["painel_aba"] in self.paginas else "treino",
-                         salvar=False)
-
-        # ---- modo compacto
+        self.barras_perfis[0].pack(fill="x", padx=px(8), pady=(px(5), 0))
+        self.montar_caixas()
         self.montar_compacto()
 
-        self.compacto_ligado = None
         self.definir_modo(bool(self.cfg["painel_compacto"]), salvar=False)
         self.aplicar_alpha()
         self.contar_ligadas()
         self.registrar_hotkey()
+        self.atualizar_listas()
         for aviso in self.cfg.avisos:
             self.escrever_log(aviso, "aviso")
         self.raiz.after(100, self.processar_fila)
@@ -987,27 +552,30 @@ class PainelMinimalista(J.Painel):
         a = float(self.cfg["painel_alpha"])
         if self._mouse_dentro and self.cfg["painel_opaco_mouse"]:
             a = max(a, 0.97)
+        self._pintar_alpha(a)
+        pct = round(self.cfg["painel_alpha"] * 100)
+        if not self.barra_alpha.arrastando:
+            self.barra_alpha.definir(pct)
+        self.lbl_alpha.config(text=f"{pct}%")
+
+    def _pintar_alpha(self, a):
         try:
             self.raiz.attributes("-alpha", a)
         except tk.TclError:
             pass
-        if hasattr(self, "btn_alpha"):
-            pct = "" if getattr(self, "compacto_ligado", False) else f" {round(self.cfg['painel_alpha'] * 100)}%"
-            self.btn_alpha.config(text="◐" + pct)
+
+    def _alpha_arrastando(self, pct):
+        self.lbl_alpha.config(text=f"{pct}%")
+        self._pintar_alpha(pct / 100)   # mostra já como fica de longe, mesmo com o mouse em cima
 
     def mudar_alpha(self, passo=None, valor=None):
-        atual = float(self.cfg["painel_alpha"])
         if valor is None:
-            if passo is None:  # clique: vai para o próximo da lista (dá a volta)
-                prox = [a for a in ALPHAS if a < atual - 0.001]
-                valor = prox[0] if prox else ALPHAS[0]
-            else:
-                valor = round(atual + passo, 2)
+            valor = round(float(self.cfg["painel_alpha"]) + (passo or 0), 2)
         self.cfg.definir("painel_alpha", valor)
         self._mouse_dentro = False  # mostra já como fica de longe
         self.aplicar_alpha()
 
-    # ---------- montagem ----------
+    # ---------- montagem: topo, rodapé, registro ----------
     def montar_barra_titulo(self):
         b = tk.Frame(self.casca, bg=C.BARRA)
         b.pack(fill="x")
@@ -1015,77 +583,72 @@ class PainelMinimalista(J.Painel):
         self.ponto_geral = tk.Label(b, text="●", bg=C.BARRA, fg=C.APAGADO, font=f(9))
         self.ponto_geral.pack(side="left", padx=(px(8), px(4)))
         self.lbl_titulo = tk.Label(b, text="Auxiliador", bg=C.BARRA, fg=C.TEXTO, font=f(9, True))
-        self.lbl_titulo.pack(side="left")
+        self.lbl_titulo.pack(side="left", pady=px(4))
         self.pilula = tk.Label(b, text="", bg=C.BARRA, fg=C.APAGADO, font=f(8))
         self.pilula.pack(side="left", padx=(px(8), 0))
         for w in (b, self.ponto_geral, self.lbl_titulo, self.pilula):
             self.arrastavel(w)
-            w.bind("<MouseWheel>", lambda e: self.mudar_alpha(0.05 if e.delta > 0 else -0.05))
 
         fechar = BotaoTexto(b, "✕", self.fechar, bg=C.BARRA, fg=C.APAGADO, fg_hover=C.VERMELHO, tam=9)
         fechar.pack(side="right", padx=(0, px(4)))
         Dica(fechar, "Fechar o painel (desliga tudo)")
-        mini = BotaoTexto(b, "—", self.minimizar, bg=C.BARRA, fg=C.APAGADO, tam=8)
+        mini = BotaoTexto(b, "—", self.minimizar, bg=C.BARRA, fg=C.APAGADO, tam=8, padx=px(4))
         mini.pack(side="right")
         Dica(mini, "Minimizar")
-        self.btn_modo = BotaoTexto(b, "▭", lambda: self.definir_modo(not self.compacto_ligado), bg=C.BARRA,
-                                   fg=C.APAGADO, tam=10)
-        self.btn_modo.pack(side="right")
-        Dica(self.btn_modo, "Modo compacto / completo")
-        self.btn_topo = BotaoTexto(b, "📌", self.alternar_topo, bg=C.BARRA, tam=8)
+        self.btn_modo = Botao(b, "compacto", lambda: self.definir_modo(not self.compacto_ligado))
+        self.btn_modo.pack(side="right", padx=px(4))
+        Dica(self.btn_modo, "Troca entre o painel completo e a janela pequena só com os liga/desliga")
+        self.btn_geral = BotaoTexto(b, "⚙", self.abrir_geral, bg=C.BARRA, tam=10, padx=px(3))
+        self.btn_geral.pack(side="right")
+        Dica(self.btn_geral, "Ajustes gerais: jeito de agir, janela do jogo, visual")
+        self.btn_topo = BotaoTexto(b, "📌", self.alternar_topo, bg=C.BARRA, tam=8, padx=px(3))
         self.btn_topo.pack(side="right")
         Dica(self.btn_topo, "Sempre por cima do jogo")
-        self.btn_alpha = BotaoTexto(b, "◐", lambda: self.mudar_alpha(), bg=C.BARRA, fg=C.APAGADO, tam=8)
-        self.btn_alpha.pack(side="right")
-        self.btn_alpha.bind("<MouseWheel>", lambda e: self.mudar_alpha(0.05 if e.delta > 0 else -0.05))
-        self.btn_alpha.bind("<Button-3>", lambda e: self.mudar_alpha(valor=1.0))
-        Dica(self.btn_alpha, "Transparência quando o mouse sai do painel.\nClique: troca · roda do mouse: "
-                             "ajuste fino · botão direito: opaco")
+        self.lbl_alpha = tk.Label(b, text="", bg=C.BARRA, fg=C.SUAVE, font=f(8), width=5, anchor="w")
+        self.lbl_alpha.pack(side="right")
+        self.barra_alpha = Deslizante(b, 40, 100, round(self.cfg["painel_alpha"] * 100), self._alpha_arrastando,
+                                      lambda v: self.mudar_alpha(valor=v / 100), bg=C.BARRA, largura=70)
+        self.barra_alpha.pack(side="right", padx=px(3))
+        self.barra_alpha.bind("<MouseWheel>", lambda e: self.mudar_alpha(0.05 if e.delta > 0 else -0.05))
+        Dica(self.barra_alpha, "Opacidade quando o mouse sai do painel (40% a 100%)")
+        self.lbl_opacidade = tk.Label(b, text="opacidade", bg=C.BARRA, fg=C.APAGADO, font=f(8))
         self._texto_topo()
 
     def montar_rodape(self):
         r = tk.Frame(self.completo, bg=C.BARRA)
         r.pack(side="bottom", fill="x")
         self.rodape = r
-        self.lbl_helper = tk.Label(r, text="", bg=C.BARRA, fg=C.APAGADO, font=f(8))
-        self.lbl_helper.pack(side="left", padx=(px(8), 0), pady=px(3))
         self.arrastavel(r)
-        self.arrastavel(self.lbl_helper)
-        grip = tk.Label(r, text="◢", bg=C.BARRA, fg=C.TRILHO, font=f(8), cursor="size_nw_se" if sys.platform == "win32" else "bottom_right_corner")
+        grip = tk.Label(r, text="◢", bg=C.BARRA, fg=C.TRILHO, font=f(8),
+                        cursor="size_nw_se" if sys.platform == "win32" else "bottom_right_corner")
         grip.pack(side="right", anchor="se")
         grip.bind("<ButtonPress-1>", self._redim_ini)
         grip.bind("<B1-Motion>", self._redim_mov)
         grip.bind("<ButtonRelease-1>", lambda e: self._guardar_geometria())
-        self.btn_registro = BotaoTexto(r, "registro ▴", self.alternar_registro, bg=C.BARRA, tam=8)
-        self.btn_registro.pack(side="right")
-        BotaoTexto(r, "desligar tudo", self.desligar_tudo, bg=C.BARRA, tam=8,
-                   fg_hover=C.VERMELHO).pack(side="right")
-        self.btn_pausa = BotaoTexto(r, "pausar", self.alternar_pausa, bg=C.BARRA, tam=8)
+        self.btn_registro = Botao(r, "registro ▴", self.alternar_registro)
+        self.btn_registro.pack(side="right", padx=(0, px(2)), pady=px(3))
+        Botao(r, "desligar tudo", self.desligar_tudo).pack(side="right", padx=px(4))
+        self.btn_pausa = Botao(r, "pausar", self.alternar_pausa)
         self.btn_pausa.pack(side="right")
         Dica(self.btn_pausa, "Pausa/retoma tudo que estiver ligado (também pela tecla de pausa).")
+        self.lbl_ultimo = tk.Label(r, text="", bg=C.BARRA, fg=C.APAGADO, font=f(8), anchor="w", width=1,
+                                   cursor="hand2")
+        self.lbl_ultimo.pack(side="left", fill="x", expand=True, padx=px(8))
+        self.lbl_ultimo.bind("<Button-1>", lambda e: self.alternar_registro())
 
     def _redim_ini(self, e):
-        self._redim = (e.x_root, e.y_root, self.raiz.winfo_width(), self.raiz.winfo_height())
+        self._redim = (e.y_root, self.raiz.winfo_height())
 
     def _redim_mov(self, e):
-        x0, y0, w0, h0 = self._redim
-        w = max(px(300), w0 + e.x_root - x0)
-        h = max(px(260), h0 + e.y_root - y0)
-        self.raiz.geometry(f"{w}x{h}")
+        y0, h0 = self._redim
+        self.raiz.geometry(f"{self.raiz.winfo_width()}x{max(px(260), h0 + e.y_root - y0)}")
 
     def montar_log(self):
-        caixa = tk.Frame(self.completo, bg=C.FUNDO)
-        caixa.pack(side="bottom", fill="x")
-        self.caixa_log = caixa
-        self.lbl_ultimo = tk.Label(caixa, text="", bg=C.FUNDO, fg=C.APAGADO, font=f(8), anchor="w")
-        self.lbl_ultimo.pack(fill="x", padx=px(10), pady=(px(2), px(3)))
-        self.lbl_ultimo.bind("<Button-1>", lambda e: self.alternar_registro())
-        self.lbl_ultimo.config(cursor="hand2")
-        self.area_log = tk.Frame(caixa, bg=C.FUNDO)
+        self.area_log = tk.Frame(self.completo, bg=C.FUNDO)
         self.txt = tk.Text(self.area_log, bg=C.CAMPO, fg=C.TEXTO, relief="flat", bd=0, font=(MONO, 8),
-                           height=7, state="disabled", wrap="word", padx=px(6), pady=px(4),
+                           height=7, width=20, state="disabled", wrap="word", padx=px(6), pady=px(4),
                            highlightthickness=0, cursor="arrow")
-        self.txt.pack(fill="x", padx=px(8), pady=(0, px(4)))
+        self.txt.pack(fill="x", padx=px(8), pady=(0, px(2)))
         acoes = tk.Frame(self.area_log, bg=C.FUNDO)
         acoes.pack(fill="x", padx=px(6))
         BotaoTexto(acoes, "limpar", self.limpar_log, bg=C.FUNDO, tam=7).pack(side="right")
@@ -1100,123 +663,331 @@ class PainelMinimalista(J.Painel):
         self.registro_aberto = not self.registro_aberto
         self._mostrar_registro()
         self.lembrar_abertos()
+        if self.raiz.winfo_viewable():
+            self.raiz.after(30, self._ajustar_altura)
 
     def _mostrar_registro(self):
         if self.registro_aberto:
-            self.lbl_ultimo.pack_forget()
-            self.area_log.pack(fill="x", pady=(px(4), 0))
-            self.btn_registro.config(text="registro ▾")
+            self.area_log.pack(side="bottom", fill="x", pady=(px(4), 0), after=self.rodape)
             self.txt.see("end")
         else:
             self.area_log.pack_forget()
-            self.lbl_ultimo.pack(fill="x", padx=px(10), pady=(px(2), px(3)))
-            self.btn_registro.config(text="registro ▴")
+        self.btn_registro.config(text="registro ▾" if self.registro_aberto else "registro ▴")
 
     def lembrar_abertos(self):
-        abertos = [fn.chave for fn, c in self.cartoes.items() if c.aberto]
-        if self.cartao_geral.aberto:
-            abertos.append("geral")
-        if getattr(self, "registro_aberto", False):
-            abertos.append("registro")
-        self.cfg.definir("painel_abertos", abertos)
+        abertos = [k for k in self.cfg["painel_abertos"] if k != "registro"]
+        self.cfg.definir("painel_abertos", abertos + (["registro"] if self.registro_aberto else []))
 
-    def mostrar_aba(self, chave, salvar=True):
-        if self.aba_atual == chave:
-            return
-        if self.aba_atual:
-            self.paginas[self.aba_atual].pack_forget()
-        self.paginas[chave].pack(fill="both", expand=True, padx=(px(8), px(6)), pady=(0, px(4)))
-        self.aba_atual = chave
-        self.abas.definir(chave)
-        if salvar:
-            self.cfg.definir("painel_aba", chave)
+    def montar_faixa(self):
+        """Faixa de baixo: quantas ligadas e a ajuda/status do que está debaixo do mouse."""
+        fx = tk.Frame(self.completo, bg=C.CARTAO, highlightthickness=1, highlightbackground=C.LINHA)
+        fx.pack(side="bottom", fill="x", padx=px(8), pady=(px(2), px(5)))
+        self.lbl_helper = tk.Label(fx, text="", bg=C.CARTAO, fg=C.APAGADO, font=f(8), width=12)
+        self.lbl_helper.pack(side="left", fill="y", padx=px(4))
+        tk.Frame(fx, width=1, bg=C.LINHA).pack(side="left", fill="y")
+        self.lbl_info = tk.Label(fx, text=AJUDA, bg=C.CARTAO, fg=C.SUAVE, font=f(8), anchor="nw", justify="left",
+                                 width=1, height=2, wraplength=px(LARGURA - 130))
+        self.lbl_info.pack(side="left", fill="x", expand=True, padx=px(8), pady=px(2))
 
-    def cartao_vazio(self, pai, texto):
-        lbl = tk.Label(pai, text=texto, bg=C.FUNDO, fg=C.APAGADO, font=f(8), anchor="w", justify="left",
-                       padx=px(4), pady=px(10))
-        lbl.pack(fill="x")
-        pai.bind("<Configure>", lambda e: lbl.config(wraplength=max(px(150), e.width - px(10))), add="+")
+    def mostrar_info(self, texto, cor=C.SUAVE):
+        self.ajuda_de = None
+        self.lbl_info.config(text=cortar(texto, 230), fg=cor)
 
-    def montar_ritmo(self, pai):
-        ritmo = self.cfg["ritmo"]
-        Seletor(pai, J.RITMOS, ritmo, self.mudar_ritmo).pack(fill="x", pady=(px(8), px(4)))
-        self.lbl_ritmo = tk.Label(pai, text=J.RITMO_TEXTO[ritmo], bg=C.CARTAO, fg=C.SUAVE, font=f(8),
-                                  anchor="w", justify="left")
-        self.lbl_ritmo.pack(fill="x")
-        pai.bind("<Configure>", lambda e: self.lbl_ritmo.config(wraplength=max(px(150), e.width - px(4))),
-                 add="+")
-        self.lbl_sessao = tk.Label(pai, text="", bg=C.CARTAO, fg=C.APAGADO, font=f(7), anchor="w",
-                                   justify="left")
-        self.lbl_sessao.pack(fill="x", pady=(px(6), 0))
-        pai.bind("<Configure>", lambda e: self.lbl_sessao.config(wraplength=max(px(150), e.width - px(4))),
-                 add="+")
+    def mostrar_ajuda(self, cartao):
+        texto = " · ".join(cartao.texto_dica().split("\n")) or f"{cartao.funcao.nome}: {cartao.funcao.descricao}"
+        self.mostrar_info(texto, C.VERMELHO if cartao.nivel == "erro" else C.SUAVE)
+        self.ajuda_de = cartao
 
-    def montar_cartao_visual(self, pai):
-        fr = tk.Frame(pai, bg=C.CARTAO, highlightthickness=1, highlightbackground=C.LINHA)
-        fr.pack(fill="x", pady=(0, px(6)))
-        tk.Label(fr, text="Visual", bg=C.CARTAO, fg=C.TEXTO, font=f(10, True), anchor="w").pack(
-            fill="x", padx=px(10), pady=(px(7), px(2)))
-        corpo = tk.Frame(fr, bg=C.CARTAO)
-        corpo.pack(fill="x", padx=px(10), pady=(0, px(8)))
+    def refazer_ajuda(self, cartao):
+        """O status mudou: atualiza a faixa se ela está mostrando esta função; erro sempre aparece."""
+        if cartao is self.ajuda_de or cartao.nivel == "erro":
+            self.mostrar_ajuda(cartao)
 
-        lin = tk.Frame(corpo, bg=C.CARTAO)
-        lin.pack(fill="x", pady=(px(2), px(4)))
-        tk.Label(lin, text="Opaco com o mouse em cima", bg=C.CARTAO, fg=C.SUAVE, font=f(8)).pack(side="left")
-        ch = Chave(lin, None, bg=C.CARTAO, pequeno=True)
+    # ---------- montagem: caixas ----------
+    def caixa(self, pai, titulo, dona=None, cresce=False):
+        """Caixa de uma área. `dona`: função que liga pela marca do título (ex.: Cura)."""
+        cx = tk.Frame(pai, bg=C.CARTAO, highlightthickness=1, highlightbackground=C.LINHA)
+        cx.pack(fill="both" if cresce else "x", expand=cresce, pady=(0, px(5)))
+        dentro = tk.Frame(cx, bg=C.CARTAO)
+        dentro.pack(fill="both", expand=True, padx=px(8), pady=(px(3), px(5)))
+        lin = self.linha(dentro)
+        if dona:
+            c = self.por_chave[dona]
+            c.marca(lin, titulo.upper(), forte=True).pack(side="left")
+            c.engrenagem(lin).pack(side="left", padx=px(3))
+        else:
+            tk.Label(lin, text=titulo.upper(), bg=C.CARTAO, fg=C.TEXTO, font=f(9, True), pady=0).pack(side="left")
+        dentro.titulo = lin
+        return dentro
 
-        def opaco(v):
-            self.cfg.definir("painel_opaco_mouse", v)
-            ch.definir(v)
-            self.aplicar_alpha()
-        ch.ao_mudar = opaco
-        ch.definir(bool(self.cfg["painel_opaco_mouse"]))
-        ch.pack(side="right")
+    @staticmethod
+    def linha(pai):
+        lin = tk.Frame(pai, bg=C.CARTAO, height=px(20))
+        lin.pack(fill="x", pady=(0, px(2)))
+        return lin
 
-        lin = tk.Frame(corpo, bg=C.CARTAO)
-        lin.pack(fill="x", pady=(0, px(4)))
-        tk.Label(lin, text="Transparência longe do mouse", bg=C.CARTAO, fg=C.SUAVE, font=f(8)).pack(side="left")
-        opcoes = [(str(a), f"{round(a * 100)}%") for a in (1.0, 0.85, 0.7, 0.55, 0.4)]
-        atual = min(opcoes, key=lambda o: abs(float(o[0]) - self.cfg["painel_alpha"]))[0]
-        self.sel_alpha = Seletor(corpo, opcoes, atual, lambda v: self.mudar_alpha(valor=float(v)))
-        self.sel_alpha.pack(fill="x", pady=(0, px(6)))
+    @staticmethod
+    def texto(pai, texto, cor=C.SUAVE, largura=0):
+        lbl = tk.Label(pai, text=texto, bg=C.CARTAO, fg=cor, font=f(8), pady=0, anchor="w", width=largura)
+        lbl.pack(side="left", padx=px(3))
+        return lbl
 
-        lin = tk.Frame(corpo, bg=C.CARTAO)
-        lin.pack(fill="x", pady=(0, px(4)))
-        tk.Label(lin, text="Ao abrir, religar o que estava ligado", bg=C.CARTAO, fg=C.SUAVE,
-                 font=f(8)).pack(side="left")
-        ch_rel = Chave(lin, None, bg=C.CARTAO, pequeno=True)
+    def status_de(self, pai, chave, vazio=""):
+        """Rótulo que mostra o status da função (cortado no fim da linha, sem alargar a caixa)."""
+        lbl = tk.Label(pai, text=vazio, bg=C.CARTAO, fg=C.APAGADO, font=f(8), anchor="w", width=1, pady=0)
+        lbl.pack(side="left", fill="x", expand=True, padx=px(3))
+        c = self.por_chave[chave]
+        c.linhas_status.append((lbl, vazio))
+        lbl.bind("<Enter>", lambda e: self.mostrar_ajuda(c))
+        return lbl
 
-        def religar(v):
-            self.cfg.definir("painel_religar", v)
-            ch_rel.definir(v)
-        ch_rel.ao_mudar = religar
-        ch_rel.definir(bool(self.cfg["painel_religar"]))
-        ch_rel.pack(side="right")
-        Dica(ch_rel, "Quando você fecha o painel com funções ligadas, ao abrir de novo ele religa as "
-                     "mesmas assim que achar o jogo. Cavebot, Gravar rota, Kite e Ciclo offline nunca "
-                     "religam sozinhos.")
+    def funcao_em(self, lin, chave, texto=None):
+        c = self.por_chave[chave]
+        c.marca(lin, texto).pack(side="left")
+        if c.funcao.ajustes:
+            c.engrenagem(lin).pack(side="left", padx=(px(2), 0))
+        return c
 
+    def par(self, pai, *itens):
+        """Linha com duas funções lado a lado, em colunas alinhadas."""
+        lin = self.linha(pai)
+        for i, item in enumerate(itens):
+            cel = tk.Frame(lin, bg=C.CARTAO)
+            cel.grid(row=0, column=i, sticky="w")
+            lin.columnconfigure(i, weight=1, uniform="par")
+            if callable(item):
+                item(cel)
+            else:
+                self.funcao_em(cel, *item)
+        return lin
 
+    def montar_caixas(self):
+        self.rol = Rolavel(self.completo)
+        self.rol.canvas.config(height=px(100), width=px(200))  # o tamanho vem da janela
+        self.rol.pack(fill="both", expand=True, padx=(px(8), px(4)), pady=(px(5), 0))
+        grade = tk.Frame(self.rol.interno, bg=C.FUNDO)
+        grade.pack(fill="both", expand=True, padx=(0, px(4)))
+        esq, dir_ = tk.Frame(grade, bg=C.FUNDO), tk.Frame(grade, bg=C.FUNDO)
+        esq.grid(row=0, column=0, sticky="nsew", padx=(0, px(3)))
+        dir_.grid(row=0, column=1, sticky="nsew", padx=(px(3), 0))
+        for i in (0, 1):
+            grade.columnconfigure(i, weight=1, uniform="col")
+        self.colunas = (esq, dir_)
+        self.caixa_cura(esq)
+        self.caixa_ataque(esq)
+        self.caixa_treino(esq)
+        self.caixa_placar(esq)
+        self.caixa_ferramentas(dir_)
+        self.caixa_alarmes(dir_)
+        self.caixa_cavebot(dir_)
+        self.caixa_atalhos(dir_)
+
+    def caixa_cura(self, pai):
+        cx = self.caixa(pai, "Cura", "cura")
+        c = self.por_chave["cura"]
+        self.status_de(cx.titulo, "cura")
+        for liga, tecla, pct, nome, o_que in (
+                ("cura_leve_ligada", "cura_leve_tecla", "cura_leve_pct", "Magia leve", "vida <"),
+                ("cura_magia_ligada", "cura_magia_tecla", "cura_magia_pct", "Magia média", "vida <"),
+                ("cura_forte_ligada", "cura_forte_tecla", "cura_forte_pct", "Magia forte", "vida <"),
+                ("cura_pocao_ligada", "cura_pocao_tecla", "cura_pocao_pct", "Poção de vida", "vida <"),
+                ("cura_runa_ligada", "cura_runa_tecla", "cura_runa_pct", "Runa UH", "vida <"),
+                ("cura_mana_ligada", "cura_mana_tecla", "cura_mana_pct", "Poção de mana", "mana <")):
+            lin = self.linha(cx)
+            cel = tk.Frame(lin, bg=C.CARTAO, width=px(120), height=px(20))
+            cel.pack(side="left")
+            cel.pack_propagate(False)
+            c.chave(cel, liga, nome).pack(side="left")
+            self.texto(lin, "tecla")
+            c.campo(lin, tecla, 8).pack(side="left")
+            self.texto(lin, o_que)
+            c.campo(lin, pct, 4).pack(side="left")
+            self.texto(lin, "%")
+        self.par(cx, ("paralisia",), ("shield",))
+
+    def caixa_ataque(self, pai):
+        cx = self.caixa(pai, "Ataque", cresce=True)
+        lin = self.linha(cx)
+        c = self.funcao_em(lin, "ataque")
+        self.texto(lin, "tecla")
+        c.campo(lin, "ataque_tecla_liga", 7).pack(side="left")
+        self.status_de(lin, "ataque")
+        for nome, chave in (("Prioridade", "ataque_prioridade"), ("Ignorar", "ataque_ignorar")):
+            lin = self.linha(cx)
+            self.texto(lin, nome, largura=9)
+            c.campo(lin, chave, 10).pack(side="left", fill="x", expand=True)
+        lin = self.linha(cx)
+        self.funcao_em(lin, "area", "Magia de área, em ordem")
+        Botao(lin, "editar lista", self.abrir_area).pack(side="right")
+        self.lista_area = Lista(cx, altura=3)
+        self.lista_area.pack(fill="both", expand=True, pady=(0, px(3)))
+        self.lista_area.bind("<Double-Button-1>", lambda e: self.abrir_area())
+        self.par(cx, ("kite",), ("haste",))
+
+    def caixa_treino(self, pai):
+        cx = self.caixa(pai, "Treino")
+        self.par(cx, ("spear",), ("magia",))
+        self.par(cx, ("conjurar",), ("offline",))
+
+    def caixa_placar(self, pai):
+        cx = self.caixa(pai, "Placar da caçada", "placar")
+        self.status_de(self.linha(cx), "placar", "desligado")
+
+    def caixa_ferramentas(self, pai):
+        cx = self.caixa(pai, "Ferramentas")
+        for chave in ("comida", "reconectar", "vigia"):
+            lin = self.linha(cx)
+            c = self.funcao_em(lin, chave)
+            if chave == "reconectar":
+                self.texto(lin, "até")
+                c.campo(lin, "reconectar_max_hora", 3).pack(side="left")
+                self.texto(lin, "por hora")
+            self.status_de(lin, chave)
+        self.par(cx, ("antiidle",), ("equipar",))
+
+    def caixa_alarmes(self, pai):
+        cx = self.caixa(pai, "Alarmes", "avisos")
+        self.texto(cx.titulo, "som do PC")
+        Botao(cx.titulo, "o que fazer", self.abrir_atalhos).pack(side="right")
+        a = self.por_chave["avisos"]
+
+        def vida(cel):
+            a.chave(cel, "aviso_vida_ligado", "Vida <").pack(side="left")
+            a.campo(cel, "aviso_vida_pct", 3).pack(side="left", padx=px(3))
+            self.texto(cel, "%")
+
+        def ch(chave, nome):
+            return lambda cel: a.chave(cel, chave, nome).pack(side="left")
+        self.par(cx, ("alarme", "GM e PK"), ch("aviso_queda_ligado", "Caiu do jogo"))
+        self.par(cx, ch("aviso_cavebot_ligado", "Cavebot travou"), vida)
+        self.par(cx, ch("aviso_player_ligado", "Player na tela"), ch("aviso_msg_ligado", "Msg privada"))
+        self.par(cx, ch("aviso_atacou_ligado", "Player atacou"), ch("aviso_item_ligado", "Acabou item"))
+        lin = self.linha(cx)
+        self.texto(lin, "Volume")
+        self.lbl_volume = tk.Label(lin, text=f"{self.cfg['alarme_volume']}%", bg=C.CARTAO, fg=C.SUAVE, font=f(8),
+                                   width=5, pady=0)
+        self.lbl_volume.pack(side="right")
+
+        def soltar(v):
+            self.salvar_campo("alarme_volume", v, a.funcao)
+        self.barra_volume = Deslizante(lin, 0, 100, self.cfg["alarme_volume"],
+                                       lambda v: self.lbl_volume.config(text=f"{v}%"), soltar)
+        self.barra_volume.pack(side="left", fill="x", expand=True)
+
+    def caixa_cavebot(self, pai):
+        cx = self.caixa(pai, "Cavebot", "cavebot", cresce=True)
+        self.status_de(cx.titulo, "cavebot")
+        lin = self.linha(cx)
+        self.texto(lin, "Rota")
+        self.esc_rota = Escolha(lin, [("", "principal")], "", self.trocar_rota)
+        self.esc_rota.pack(side="left", fill="x", expand=True)
+        self.lista_pontos = Lista(cx, altura=4)
+        self.lista_pontos.pack(fill="both", expand=True, pady=(px(1), px(3)))
+        self.lista_pontos.bind("<Double-Button-1>", lambda e: self.abrir_cavebot())
+        lin = self.linha(cx)
+        self.funcao_em(lin, "rota_gravar", "Gravar rota")
+        self.status_de(lin, "rota_gravar")
+        Botao(lin, "ação no ponto", self.abrir_cavebot).pack(side="right")
+        at = self.por_chave["ataque"]
+
+        def lootear(cel):
+            at.chave(cel, "ataque_lootear", "Lootear até").pack(side="left")
+            at.campo(cel, "ataque_loot_dist", 3).pack(side="left", padx=px(3))
+            self.texto(cel, "sqm")
+        self.par(cx, lootear, ("pele_loot",))
+        self.par(cx, ("loot_corpo",), ("pele",))
+        self.par(cx, ("flecha",), ("loot",))
+
+    def caixa_atalhos(self, pai):
+        cx = self.caixa(pai, "Atalhos")
+        Botao(cx.titulo, "editar", self.abrir_atalhos).pack(side="right")
+        self.grade_atalhos = tk.Frame(cx, bg=C.CARTAO)
+        self.grade_atalhos.pack(fill="x")
+
+    # ---------- listas e caixas que mudam ----------
+    def atualizar_listas(self):
+        """Refaz o que depende de listas do config ou de arquivo: área, rotas, pontos e atalhos."""
+        from ..funcoes import area, cavebot
+        self.lista_area.definir([area.texto_linha(x) for x in area.linhas_valendo(self.cfg)]
+                                or ["nenhuma magia: clique em editar lista"])
+        try:
+            rotas = cavebot.listar_rotas()
+            nome = self.cfg["rota_nome"]
+            if nome not in dict(rotas):
+                rotas = rotas + [(nome, f"{nome or 'principal'} (sem rota gravada)")]
+            pontos = cavebot.pontos_da_rota(nome)
+        except (OSError, ValueError) as e:
+            rotas, pontos = [("", "principal")], []
+            self.escrever_log(f"não consegui ler a rota do Cavebot: {e}", "erro")
+        self.esc_rota.trocar(rotas, self.cfg["rota_nome"])
+        self.lista_pontos.definir([E.texto_ponto(p) for p in pontos] or ["nenhuma rota gravada"])
+        self.montar_atalhos()
+
+    def montar_atalhos(self):
+        for w in self.grade_atalhos.winfo_children():
+            w.destroy()
+        itens = J.atalhos_fixos(self.funcoes) + [(None, a) for a in self.cfg["atalhos"] if J.atalho_valido(a)]
+        for i, (chave, item) in enumerate(itens):
+            cel = tk.Frame(self.grade_atalhos, bg=C.CARTAO)
+            cel.grid(row=i // 2, column=i % 2, sticky="w", pady=(0, px(2)))
+            self.grade_atalhos.columnconfigure(i % 2, weight=1, uniform="at")
+            if chave:
+                e = Campo(cel, self.cfg[chave], lambda t, k=chave: self.salvar_campo(k, t, None), largura=8,
+                          dica=self.cfg.descricao(chave))
+                self.cartao_geral.entradas.setdefault(chave, Espelho()).pecas.append(e)
+                e.pack(side="left")
+                self.texto(cel, item)
+            else:
+                Botao(cel, item["tecla"], self.abrir_atalhos, bg=C.CAMPO, width=7).pack(side="left")
+                self.texto(cel, self.texto_acao_atalho(item["acao"]))
+
+    def trocar_rota(self, nome):
+        self.cfg.definir("rota_nome", nome)
+        if self.ctx.funcoes["cavebot"].ligada:
+            self.escrever_log("rota trocada: vale quando você desligar e ligar o Cavebot", "aviso")
+        self.atualizar_listas()
+
+    def mudou_chave(self, cartao, chave, ligado):
+        """Marcar um alarme com a caixa Alarmes desligada liga ela junto (senão ele não tocaria)."""
+        if ligado and chave.startswith("aviso_") and not cartao.funcao.ligada:
+            self.alternar(cartao.funcao, True)
+
+    # ---------- janelas de ajustes ----------
+    def abrir_janela(self, nome, criar):
+        velha = self.janelas.get(nome)
+        if velha is not None and velha.top.winfo_exists():
+            velha.top.lift()
+            return velha
+        self.janelas[nome] = criar()
+        return self.janelas[nome]
+
+    def abrir_geral(self):
+        return self.abrir_janela("geral", lambda: E.Geral(self))
+
+    def abrir_area(self):
+        return self.abrir_janela("area", lambda: E.EditorArea(self))
+
+    def abrir_cavebot(self):
+        return self.abrir_janela("cavebot", lambda: E.EditorCavebot(self, self.lista_pontos.escolhida()))
+
+    def abrir_atalhos(self):
+        return self.abrir_janela("atalhos", lambda: E.EditorAtalhos(self))
+
+    # ---------- compacto ----------
     def montar_compacto(self):
-        # rodapé primeiro (fica preso embaixo); a lista rola quando passa de painel_mini_altura
         r = tk.Frame(self.compacto, bg=C.BARRA)
         r.pack(fill="x", side="bottom")
         self.rodape_mini = r
         self.arrastavel(r)
-        self.btn_pausa_mini = BotaoTexto(r, "pausar", self.alternar_pausa, bg=C.BARRA, tam=7)
-        self.btn_pausa_mini.pack(side="left", padx=(px(4), 0))
-        BotaoTexto(r, "desligar tudo", self.desligar_tudo, bg=C.BARRA, tam=7,
-                   fg_hover=C.VERMELHO).pack(side="left")
-        grip = tk.Label(r, text="⇕", bg=C.BARRA, fg=C.APAGADO, font=f(8),
-                        cursor="sb_v_double_arrow")
-        grip.pack(side="right", padx=(0, px(4)))
-        grip.bind("<ButtonPress-1>", self._altura_ini)
-        grip.bind("<B1-Motion>", self._altura_mov)
-        grip.bind("<ButtonRelease-1>", lambda e: self.cfg.definir("painel_mini_altura", self._altura_lista))
-        Dica(grip, "Arraste para cima/baixo: muda a altura da lista")
-        self.lbl_ultimo_mini = tk.Label(self.compacto, text="", bg=C.FUNDO, fg=C.APAGADO, font=f(7),
-                                        anchor="w")
-        self.lbl_ultimo_mini.pack(fill="x", side="bottom", padx=px(8), pady=(0, px(1)))
+        self.lbl_helper_mini = tk.Label(r, text="", bg=C.BARRA, fg=C.APAGADO, font=f(8))
+        self.lbl_helper_mini.pack(side="left", padx=px(8))
+        self.arrastavel(self.lbl_helper_mini)
+        Botao(r, "desligar tudo", self.desligar_tudo).pack(side="right", padx=(px(4), px(8)), pady=px(3))
+        self.btn_pausa_mini = Botao(r, "pausar", self.alternar_pausa)
+        self.btn_pausa_mini.pack(side="right")
+        self.lbl_ultimo_mini = tk.Label(self.compacto, text="", bg=C.FUNDO, fg=C.APAGADO, font=f(8), anchor="w",
+                                        width=1)
+        self.lbl_ultimo_mini.pack(fill="x", side="bottom", padx=px(8), pady=(0, px(2)))
         self.arrastavel(self.lbl_ultimo_mini)
 
         self.rol_mini = Rolavel(self.compacto)
@@ -1225,37 +996,24 @@ class PainelMinimalista(J.Painel):
         corpo = self.rol_mini.interno
         self.arrastavel(corpo)
         self.arrastavel(self.rol_mini.canvas)
-        barra = BarraPerfis(self, corpo, tam=7)
-        barra.pack(fill="x", pady=(px(3), px(1)))
+        barra = BarraPerfis(self, corpo)
+        barra.pack(fill="x", pady=(px(3), 0))
         self.barras_perfis.append(barra)
-        for chave, nome in J.ABAS:
-            fns = [fn for fn in self.funcoes if J.aba_de(fn) == chave]
-            if not fns:
-                continue
-            t = tk.Label(corpo, text=nome.upper(), bg=C.FUNDO, fg=C.APAGADO, font=f(6, True), anchor="w",
-                         pady=0)
-            t.pack(fill="x", pady=(px(3), 0))
+        donas = {"cura": "cura", "ataque": "ataque", "aviso": "avisos"}
+        for nome, itens in COMPACTO:
+            t = tk.Label(corpo, text=nome.upper(), bg=C.FUNDO, fg=C.SUAVE, font=f(7, True), anchor="w", pady=0)
+            t.pack(fill="x", pady=(px(4), 0))
             self.arrastavel(t)
-            for fn in fns:
-                self.cartoes[fn].montar_linha(corpo)
-        self._altura_lista = int(self.cfg["painel_mini_altura"])
-
-    def _altura_ini(self, e):
-        self._altura_arraste = (e.y_root, self._altura_lista)
-
-    def _altura_mov(self, e):
-        y0, a0 = self._altura_arraste
-        self._altura_lista = max(px(90), min(px(1400), a0 + e.y_root - y0))
-        self._ajustar_altura_mini()
-
-    def _altura_compacto(self):
-        """Altura da janela no compacto: a lista ocupa só o que precisa, até painel_mini_altura
-        (o resto rola). Não mexe na altura do canvas: isso fazia o Tk ficar recalculando sem fim."""
-        cheia = self.rol_mini.interno.winfo_reqheight()  # sem update_idletasks: travava o Tk aqui
-        lista = max(px(40), min(cheia, getattr(self, "_altura_lista", px(210))))
-        fixos = (self.barra_titulo.winfo_reqheight() + self.rodape_mini.winfo_reqheight()
-                 + self.lbl_ultimo_mini.winfo_reqheight() + px(2) + px(3) + px(1))
-        return lista + fixos + 2
+            grade = tk.Frame(corpo, bg=C.FUNDO)
+            grade.pack(fill="x")
+            self.arrastavel(grade)
+            for i, (chave, texto) in enumerate(itens):
+                grade.columnconfigure(i % 2, weight=1, uniform="mini")
+                if chave in self.por_chave:
+                    m = self.por_chave[chave].marca(grade, texto, bg=C.FUNDO)
+                else:
+                    m = self.por_chave[donas[chave.split("_")[0]]].chave(grade, chave, texto, bg=C.FUNDO)
+                m.grid(row=i // 2, column=i % 2, sticky="w", pady=px(1))
 
     # ---------- modos e geometria ----------
     def definir_modo(self, compacto, salvar=True):
@@ -1267,46 +1025,51 @@ class PainelMinimalista(J.Painel):
         if compacto:
             self.completo.pack_forget()
             self.pilula.pack_forget()
+            self.lbl_opacidade.pack_forget()
+            self.btn_geral.pack_forget()
             self.compacto.pack(fill="both", expand=True)
-            self.btn_modo.config(text="▤")
+            self.btn_modo.config(text="completo")
         else:
             self.compacto.pack_forget()
             self.pilula.pack(side="left", padx=(px(8), 0), after=self.lbl_titulo)
+            self.btn_geral.pack(side="right", after=self.btn_modo)
+            self.lbl_opacidade.pack(side="right", after=self.barra_alpha)
             self.completo.pack(fill="both", expand=True)
-            self.btn_modo.config(text="▭")
+            self.btn_modo.config(text="compacto")
         self.raiz.geometry(self._geometria_inicial())
-        if hasattr(self, "btn_alpha"):
-            self.aplicar_alpha()
-        if compacto:  # a altura certa só se sabe depois que o Tk montar a lista
-            self.raiz.after(80, self._ajustar_altura_mini)
+        self.aplicar_alpha()
+        self.raiz.after(80, self._ajustar_altura)  # a altura certa só se sabe depois que o Tk montar tudo
         if salvar:
             self.cfg.definir("painel_compacto", compacto)
 
-    def _geometria_inicial(self):
-        sw, sh = self.raiz.winfo_screenwidth(), self.raiz.winfo_screenheight()
-        areas = S.monitores() or [(0, 0, sw, sh)]
+    def _altura_certa(self):
+        """Altura da janela sem sobra nem rolagem: o que as caixas (ou o compacto) pedem."""
         if self.compacto_ligado:
-            w = px(215)
-            h = self._altura_compacto()
-            x, y = sw - w - px(30), px(80)
-            try:
-                _, x, y = self.cfg["painel_geometria_mini"].replace("+", " ").split()
-                x, y = int(x), int(y)
-            except (ValueError, AttributeError):
-                pass
-            x, y, w, h = S.encaixar(x, y, w, h, areas, borda=px(80), h_min=min(h, px(90)))
-            return f"{w}x{h}+{x}+{y}"
+            partes = (self.barra_titulo, self.rol_mini.interno, self.lbl_ultimo_mini, self.rodape_mini)
+            return sum(w.winfo_reqheight() for w in partes) + px(8) + 2
+        partes = [self.barra_titulo, self.barras_perfis[0], self.rol.interno, self.lbl_info, self.rodape]
+        if self.registro_aberto:
+            partes.append(self.area_log)
+        return sum(w.winfo_reqheight() for w in partes) + px(5 + 5 + 7 + 4 + 4) + 6
+
+    def _largura(self):
+        return px(LARGURA_MINI if self.compacto_ligado else LARGURA) + 2
+
+    def _encaixar(self, x, y):
+        sw, sh = self.raiz.winfo_screenwidth(), self.raiz.winfo_screenheight()
+        w, h = self._largura(), self._altura_certa()
+        return S.encaixar(x, y, w, h, S.monitores() or [(0, 0, sw, sh)], borda=px(80), h_min=h)
+
+    def _geometria_inicial(self):
+        """Posição guardada (o tamanho é sempre o certo para o conteúdo)."""
+        x, y = self.raiz.winfo_screenwidth() - self._largura() - px(30), px(40)
         try:
-            tam, x, y = self.cfg["painel_geometria"].replace("+", " ").split()
-            w, h = map(int, tam.split("x"))
-            x, y = int(x), int(y)
-            if w >= px(300) and h >= px(260):
-                x, y, w, h = S.encaixar(x, y, w, h, areas, borda=px(100), h_min=px(260))
-                return f"{w}x{h}+{x}+{y}"
+            g = self.cfg["painel_geometria_mini" if self.compacto_ligado else "painel_geometria"]
+            x, y = (int(v) for v in g.replace("+", " ").split()[-2:])
         except (ValueError, AttributeError):
             pass
-        w, h = px(380), min(px(560), sh - px(120))
-        return f"{w}x{h}+{max(0, sw - w - px(30))}+{px(60)}"
+        x, y, w, h = self._encaixar(x, y)
+        return f"{w}x{h}+{x}+{y}"
 
     def _guardar_geometria(self):
         try:
@@ -1314,40 +1077,57 @@ class PainelMinimalista(J.Painel):
                 self.cfg.definir("painel_geometria_mini", f"+{self.raiz.winfo_x()}+{self.raiz.winfo_y()}")
             else:
                 self.cfg.definir("painel_geometria", self.raiz.geometry())
-        except Exception:
+        except tk.TclError:
             pass
 
-    def _ajustar_altura_mini(self):
-        if self.compacto_ligado and not self._arraste:
-            h = self._altura_compacto()
-            if abs(h - self.raiz.winfo_height()) > 1:
-                self.raiz.geometry(f"{px(215)}x{h}")
+    def _ajustar_altura(self):
+        if self._arraste:
+            return
+        x, y, w, h = self._encaixar(self.raiz.winfo_x(), self.raiz.winfo_y())
+        if (w, h) != (self.raiz.winfo_width(), self.raiz.winfo_height()):
+            self.raiz.geometry(f"{w}x{h}+{x}+{y}")
 
     # ---------- estado ----------
     def contar_ligadas(self):
-        for chave, _ in J.ABAS:
-            self.abas.contar(chave, sum(1 for fn in self.funcoes if fn.ligada and J.aba_de(fn) == chave))
         n = sum(1 for fn in self.funcoes if fn.ligada)
         pausado = self.ctx.pausado.is_set()
-        if n and pausado:
+        if pausado:
             texto, cor = "pausado", C.AMARELO
         elif n:
             texto, cor = f"{n} {'ligada' if n == 1 else 'ligadas'}", C.ACENTO
         else:
             texto, cor = "tudo desligado", C.APAGADO
-        self.lbl_helper.config(text=texto, fg=cor if n else C.APAGADO)
+        for lbl in (self.lbl_helper, self.lbl_helper_mini):
+            lbl.config(text=texto, fg=cor)
         self.ponto_geral.config(fg=cor)
         for c in self.cartoes.values():
-            c._pintar_mini()
+            c.pintar()
         for b in getattr(self, "barras_perfis", ()):
             b.pintar()
-        self._ajustar_altura_mini()
+
+    def atualizar_stats(self):
+        super().atualizar_stats()
+        if self.ajuda_de is not None:
+            self.mostrar_ajuda(self.ajuda_de)
+        area = self.ctx.funcoes["area"]
+        self.lista_area.marcar(getattr(area, "linha_atual", None) if area.ligada else None)
+        cave = self.ctx.funcoes["cavebot"]
+        self.lista_pontos.marcar(getattr(cave, "i", None) if cave.ligada else None)
+        if not self.barra_volume.arrastando and self.barra_volume.valor != self.cfg["alarme_volume"]:
+            self.barra_volume.definir(self.cfg["alarme_volume"])
+            self.lbl_volume.config(text=f"{self.cfg['alarme_volume']}%")
+
+    def ao_desligar(self, funcao):
+        """Gravar rota salva ao desligar: a lista de pontos muda."""
+        if funcao.chave == "rota_gravar":
+            self.raiz.after(400, self.atualizar_listas)
 
     # ---------- perfis ----------
     def atualizar_perfis(self):
         for b in self.barras_perfis:
             b.refazer()
-        self.raiz.after(80, self._ajustar_altura_mini)
+        self.montar_atalhos()
+        self.raiz.after(80, self._ajustar_altura)
 
     def perfil_para_editar(self):
         nomes = [p["nome"] for p in self.perfis]
@@ -1376,9 +1156,7 @@ class PainelMinimalista(J.Painel):
         pausado = self.ctx.pausado.is_set()
         for b in (self.btn_pausa, self.btn_pausa_mini):
             b.config(text="retomar" if pausado else "pausar")
-            b.cor(C.AMARELO if pausado else C.SUAVE)
-        for fn, c in self.cartoes.items():
-            c.definir_estado(fn.ligada)
+            b.cor(C.AMARELO if pausado else C.TEXTO)
         self.contar_ligadas()
 
     def alternar_topo(self):
@@ -1403,17 +1181,16 @@ class PainelMinimalista(J.Painel):
             self.pilula.config(text="jogo não encontrado", fg=C.VERMELHO)
         self.raiz.after(700, self.atualizar_cabecalho)
 
-    def registrar_hotkey(self):
-        super().registrar_hotkey()
-        texto = self.lbl_sessao.cget("text").replace("helper do Medivia", "").strip(" ·")
-        self.lbl_sessao.config(text=("Teclas globais: " + texto) if texto else "")
+    def mudar_ritmo(self, ritmo):
+        self.lbl_ritmo = self.janelas["geral"].lbl_ritmo
+        super().mudar_ritmo(ritmo)
 
     def escrever_log(self, msg, nivel="info"):
         super().escrever_log(msg, nivel)
         cor = NIVEL_COR.get(nivel, C.APAGADO) if nivel != "info" else C.APAGADO
         linha = time.strftime("%H:%M ") + msg
-        self.lbl_ultimo.config(text=cortar(linha, 70), fg=cor)
-        self.lbl_ultimo_mini.config(text=cortar(linha, 44), fg=cor)
+        for lbl in (self.lbl_ultimo, self.lbl_ultimo_mini):
+            lbl.config(text=cortar(linha, 140), fg=cor)
 
     def fechar(self):
         self._guardar_geometria()

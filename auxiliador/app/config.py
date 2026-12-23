@@ -92,6 +92,8 @@ ESQUEMA = {
     "cavebot_teclas": ("w a s d", str, None, None, "Teclas de andar no client: cima esq baixo dir (ou 'setas')."),
     "cavebot_perdido_seg": (10.0, float, 2.0, 120.0, "Segundos procurando a rota (com bip) antes de desligar quando nenhum ponto aparece no minimapa."),
     "cavebot_chegou": (12, int, 1, 40, "Distância (px no minimapa) que já conta como chegou no ponto (aí já vai para o próximo)."),
+    "rota_nome": ("", str, None, None, "Rota escolhida no Cavebot. Vazio = a rota principal."),
+    "cavebot_chat_tecla": ("enter", str, None, None, "Tecla que abre o chat antes de falar num ponto da rota. - = o chat já fica aberto."),
     # ----- Cura (aba Cura; hotkey - = tipo desligado) -----
     "cura_tecla_liga": ("home", str, None, None, "Tecla global que liga/desliga a Cura (de qualquer janela)."),
     "cura_magia_ligada": (True, bool, None, None, "Liga a magia de cura (interruptor na aba Cura; a hotkey fica guardada)."),
@@ -100,6 +102,15 @@ ESQUEMA = {
     "cura_magia_tecla": ("-", str, None, None, "Hotkey da magia de cura no client. - = não usa."),
     "cura_magia_pct": (70, int, 0, 100, "Usa a magia quando a vida fica abaixo disso (%)."),
     "cura_magia_mana": (0, int, 0, 2000, "Mana que a magia de cura gasta. 0 = o helper descobre sozinho na 1ª vez que ela sai."),
+    # níveis leve e forte (23/12): cura_magia_* é o nível MÉDIO (guarda os ajustes de quem já usava)
+    "cura_leve_ligada": (False, bool, None, None, "Liga a magia de cura LEVE (machucado pequeno)."),
+    "cura_leve_tecla": ("-", str, None, None, "Hotkey da magia de cura leve no client. - = não usa."),
+    "cura_leve_pct": (90, int, 0, 100, "Usa a magia leve quando a vida fica abaixo disso (%)."),
+    "cura_leve_mana": (0, int, 0, 2000, "Mana que a magia leve gasta. 0 = descobre sozinho na 1ª vez."),
+    "cura_forte_ligada": (False, bool, None, None, "Liga a magia de cura FORTE (vida baixa)."),
+    "cura_forte_tecla": ("-", str, None, None, "Hotkey da magia de cura forte no client. - = não usa."),
+    "cura_forte_pct": (40, int, 0, 100, "Usa a magia forte quando a vida fica abaixo disso (%)."),
+    "cura_forte_mana": (0, int, 0, 2000, "Mana que a magia forte gasta. 0 = descobre sozinho na 1ª vez."),
     "cura_pocao_tecla": ("-", str, None, None, "Hotkey da poção de vida no client. - = não usa."),
     "cura_pocao_pct": (50, int, 0, 100, "Usa a poção quando a vida fica abaixo disso (%)."),
     "cura_runa_tecla": ("-", str, None, None, "Hotkey da runa de cura no client (usar em você). - = não usa."),
@@ -121,6 +132,34 @@ ESQUEMA = {
     "area_intervalo_max": (2.6, float, 1.0, 30.0, "Maior tempo (s) entre uma área e a próxima."),
     "area_exigir_alvo": (1, int, 0, 1, "1 = só solta com um bicho marcado como alvo (a runa em alvo falha sem alvo); 0 = solta sempre."),
     "area_mana": (0, int, 0, 5000, "Mana que a magia gasta; só solta com mana igual ou maior. 0 = não confere (runa)."),
+    "area_lista": ([], list, None, None, "Magias de área em ordem (nome, tecla, qtd, dist, mana, vida, bichos). Vazia = usa os campos antigos."),
+    # ----- Utani hur, mana shield, anti-idle, anel e amuleto (aba Ferramentas) -----
+    "haste_tecla": ("-", str, None, None, "Hotkey da magia de velocidade (utani hur) no client. - = só mostra."),
+    "haste_mana": (60, int, 0, 5000, "Só solta a velocidade com essa mana ou mais."),
+    "haste_so_andando": (False, bool, None, None, "Só usa a velocidade com o Cavebot ou o Kite ligado."),
+    "shield_tecla": ("-", str, None, None, "Hotkey do mana shield (utamo vita) no client. - = só mostra."),
+    "shield_mana": (50, int, 0, 5000, "Só solta o mana shield com essa mana ou mais."),
+    "shield_vida_pct": (100, int, 1, 100, "Usa o mana shield com a vida até isso (%). 100 = sempre."),
+    "idle_min": (6.0, float, 1.0, 14.0, "Menor tempo (min) parado antes de o Anti-idle virar o personagem."),
+    "idle_max": (11.0, float, 1.0, 14.0, "Maior tempo (min) parado antes de o Anti-idle virar o personagem."),
+    "equipar_anel_ligado": (True, bool, None, None, "Põe outro anel quando o lugar do anel fica vazio."),
+    "equipar_anel_tecla": ("-", str, None, None, "Hotkey do client que equipa o anel. - = não usa."),
+    "equipar_amuleto_ligado": (True, bool, None, None, "Põe outro amuleto quando o lugar do amuleto fica vazio."),
+    "equipar_amuleto_tecla": ("-", str, None, None, "Hotkey do client que equipa o amuleto. - = não usa."),
+    # ----- Alarmes (caixa Alarmes; o de GM e PK tem função própria) -----
+    "aviso_queda_ligado": (True, bool, None, None, "Alarme: caiu do jogo."),
+    "aviso_cavebot_ligado": (True, bool, None, None, "Alarme: o Cavebot travou ou parou sozinho."),
+    "aviso_vida_ligado": (True, bool, None, None, "Alarme: vida baixa."),
+    "aviso_vida_pct": (30, int, 1, 99, "Toca com a vida abaixo disso (%)."),
+    "aviso_player_ligado": (False, bool, None, None, "Alarme: outro player na tela."),
+    "aviso_msg_ligado": (False, bool, None, None, "Alarme: mensagem privada."),
+    "aviso_atacou_ligado": (False, bool, None, None, "Alarme: um player te atacou."),
+    "aviso_item_ligado": (False, bool, None, None, "Alarme: acabou item (flecha, comida, spear)."),
+    "aviso_player_acao": ("tocar", str, None, None, "Player na tela: tocar, pausar_cavebot ou pausar_tudo."),
+    "aviso_msg_acao": ("tocar", str, None, None, "Mensagem privada: tocar, pausar_cavebot ou pausar_tudo."),
+    "aviso_atacou_acao": ("pausar_cavebot", str, None, None, "Player atacou: tocar, pausar_cavebot ou pausar_tudo."),
+    "aviso_item_acao": ("pausar_cavebot", str, None, None, "Acabou item: tocar, pausar_cavebot ou pausar_tudo."),
+    "aviso_ignorar": ("-", str, None, None, "Players que não tocam o alarme (amigos), separados por vírgula. - = nenhum."),
     # ----- Comida -----
     "tecla_comida": ("f6", str, None, None, "Hotkey de increo nutri no client."),
     "comida_min": (5, int, 0, 60, "Sorteia a hora de comer entre 0 e isso (min de Fed). 0 = deixa acabar."),
@@ -189,6 +228,7 @@ ESQUEMA = {
     "painel_por_cima": (True, bool, None, None, "Painel sempre por cima."),
     "painel_abertos": ([], list, None, None, "Cartões com ajustes abertos."),
     "painel_ligadas": ([], list, None, None, "Funções ligadas quando o painel foi fechado. Gerenciado pelo painel."),
+    "atalhos": ([], list, None, None, "Atalhos do painel: lista de {tecla, acao}. acao = funcao:<chave>, perfil:<nome>, pausa ou desligar."),
     "painel_aba": ("treino", str, None, None, "Aba aberta no painel."),
     "perfis": ([], list, None, None, "Perfis do painel (Treino, Hunt...): nome e chaves das funções que cada um liga. Vazio = os padrões (ver app/perfis.py)."),
 }
@@ -331,7 +371,7 @@ class Config:
                      ("offline_margem_min", "offline_margem_max"),
                      ("reconectar_espera_min", "reconectar_espera_max"),
                      ("flecha_limite_min", "flecha_limite_max"),
-                     ("kite_dist_min", "kite_dist_max")):
+                     ("kite_dist_min", "kite_dist_max"), ("idle_min", "idle_max")):
             if self._d[a] > self._d[b]:
                 self._d[a], self._d[b] = self._d[b], self._d[a]
 

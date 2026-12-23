@@ -100,6 +100,57 @@ ctx.pausado.clear()
 cfg.definir("area_tecla", "-"); f.passo(); check(ent.feito == [], "hotkey -: só mostra")
 cfg.definir("area_tecla", "F7"); cfg.definir("area_nome", "-"); f.passo(); check(ent.feito == [], "nome -: desligado")
 
+# 5) lista de magias em ordem (23/12)
+check(A.normalizar_lista("lixo") == [] and A.normalizar_lista([1, None]) == [], "lista com lixo: vazia")
+n = A.normalizar_lista([{"qtd": "99", "dist": -3, "vida": "x", "mana": 10}])[0]
+check(n["qtd"] == 20 and n["dist"] == 0 and n["vida"] == 0 and n["mana"] == 10 and n["tecla"] == "-", "fora da faixa: ajustado")
+check(A.texto_linha({"nome": "exori gran", "qtd": 3, "mana": 300, "vida": 50}) ==
+      "exori gran · 3+ bichos · mana 300 · vida > 50%", "texto da linha")
+cfg.definir("area_nome", "minotaur guard"); cfg.definir("area_tecla", "F7")
+v = A.linhas_valendo(cfg)
+check(len(v) == 1 and v[0]["tecla"] == "F7" and v[0]["bichos"] == "minotaur guard", "lista vazia: campos antigos")
+check(A.contar([(g, False), (m, False), (None, False), (g, True)], "todos") == (3, 0), "todos: sem OCR, sem skull")
+check(A.contar([(g, False), (m, False)], ["minotaur guard", "minotaur mage"]) == (2, 0), "vários nomes")
+cfg.definir("area_lista", [
+    {"nome": "forte", "tecla": "F1", "qtd": 4, "bichos": "todos", "mana": 300, "vida": 50},
+    {"nome": "fraca", "tecla": "F2", "qtd": 2, "bichos": "todos"}])
+cfg.definir("area_exigir_alvo", 0); cura.ligada = False
+falsos = f.bl, f.nomes; f.preparar(); f.bl, f.nomes = falsos; f.capturar = lambda: object()
+atual = {"vida": 90, "mana": 600}
+f.ler_vida = lambda img: atual["vida"]
+f.ler_mana = lambda img: atual["mana"]
+def duas(qtd):
+    estado["linhas"] = [(g, False)] * qtd; ent.feito.clear(); f.proxima = 0.0; f.seguidas = 0
+    f.passo(); f.passo(); return list(ent.feito)
+check(duas(4) == ["F1"] and f.linha_atual == 0, "4 bichos: a 1ª linha")
+check(duas(3) == ["F2"] and f.linha_atual == 1, "3 bichos: a 2ª")
+check(duas(1) == [], "1 bicho: nenhuma")
+atual["mana"] = 200; check(duas(4) == ["F2"], "sem mana para a 1ª: a 2ª")
+atual["mana"] = None; check(duas(4) == ["F2"], "mana sem leitura: não solta a linha que exige")
+atual["mana"] = 600; atual["vida"] = 50; check(duas(4) == ["F2"], "vida não passa de 50%: pula a 1ª")
+atual["vida"] = None; check(duas(4) == ["F2"], "vida sem leitura: pula a 1ª")
+cfg.definir("area_lista", [{"nome": "sem tecla", "tecla": "-", "qtd": 2, "bichos": "todos"},
+                           {"nome": "com tecla", "tecla": "F2", "qtd": 2, "bichos": "todos"}])
+check(duas(3) == ["F2"] and f.linha_atual == 1, "linha sem hotkey não segura a de baixo")
+cfg.definir("area_lista", [{"nome": "sem tecla", "tecla": "-", "qtd": 2, "bichos": "todos"}])
+check(duas(3) == [] and f.linha_atual == 0, "só a linha sem hotkey: mostra e não solta")
+cfg.definir("area_lista", [{"nome": "perto", "tecla": "F3", "qtd": 2, "dist": 2, "bichos": "todos"}])
+f.achar_mapa = lambda img: None
+check(duas(4) == [], "dist > 0 sem game window: não solta")
+f.achar_mapa = lambda img: object()
+quantos = {(1, 0)}
+A.tem_criatura = lambda img, mapa, dx, dy: (dx, dy) in quantos or (dx, dy) == (0, 0) or (dx, dy) == (5, 0)
+check(duas(4) == [], "só 1 perto (o do personagem e o longe não contam)")
+quantos.add((-2, 2)); check(duas(4) == ["F3"], "2 perto e 4 na Battlelist: solta")
+check(duas(1) == [], "2 perto mas 1 na Battlelist: não solta")
+
 check(tmp.exists(), "config de teste intacto")
+# "todos" não conta player (com o bestiário) nem nome ainda não lido
+import app.leitor_avisos as LA
+cr = {"minotaur guard", "minotaur mage"}
+check(LA.linha_e_player(["fulano teste"], False, cr, []) is True, "nome fora do bestiário = player")
+check(A.contar([(["minotaur guard"], False), (["fulano teste"], True), (None, False)], "todos", True) == (1, 1),
+      "todos: player e nome sem ler ficam de fora")
+
 print("tudo OK" if ok else "HOUVE FALHA")
 sys.exit(0 if ok else 1)

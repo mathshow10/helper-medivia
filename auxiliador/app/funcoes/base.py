@@ -18,7 +18,7 @@ log_arquivo = logging.getLogger("helper")
 
 EXHAUST = 1.05        # s: o jogo só aceita uma magia por ~1 s, venha de que função vier
 # quem passa na frente quando duas funções querem soltar magia ao mesmo tempo (menor = primeiro)
-PRIORIDADE_MAGIA = {"cura": 0, "paralisia": 0.5, "area": 0.8, "spear": 1, "comida": 1, "offline": 1, "conjurar": 2, "magia": 3}
+PRIORIDADE_MAGIA = {"cura": 0, "paralisia": 0.5, "shield": 0.6, "area": 0.8, "haste": 0.9, "spear": 1, "comida": 1, "offline": 1, "conjurar": 2, "magia": 3}
 
 
 class RelogioMagias:

@@ -9,19 +9,14 @@
   avisa ao abrir e mostra o comando.
 - Só abre uma cópia do painel por vez (duas brigariam pelo jogo e pelo config.json).
 
-O painel (janela **Auxiliador**) separa as funções em abas: **Treino** (Ethereal Spear, Magic Level, Conjurar até o cap,
-Ciclo offline), **Caçada** (Repor flecha, Tirar pele, Aviso de loot raro, Alarme de GM e PK, Cavebot), **Ataque** (Auto-ataque, Kite), **Cura** (Cura, Anti-paralyze) e **Ferramentas** (Comida
-e Jeito de agir). A aba com função ligada mostra ●N em verde; o rodapé mostra o status do helper.
-A aba de cada função vem do atributo `aba` da classe (treino | cacada | cura | ataque | ferramentas) ou,
-sem ele, do mapa `ABA_DA_FUNCAO` em `app/ui/janela.py`.
-
-Cada função é um grupo com a caixinha **Ativar**, estado ao vivo e contadores
-(teclas apertadas, spears, refeições, tempo ligada). Em **Configurar** ficam frases com caixinhas para
-mudar os números. Na 1ª vez tudo começa desligado; depois, veja "Lembrar como estava" abaixo.
+O painel (janela **Auxiliador**) mostra tudo numa janela só, em caixas: **Cura**, **Ataque**, **Treino** e **Placar da
+caçada** à esquerda; **Ferramentas**, **Alarmes**, **Cavebot** e **Atalhos** à direita. Cada função tem a marca de
+liga/desliga e os números mais usados ali mesmo; a engrenagem ⚙ do lado (ou o botão direito na marca) abre todos os
+ajustes dela. Na 1ª vez tudo começa desligado; depois, veja "Lembrar como estava" abaixo.
 - As caixinhas salvam com Enter ou ao sair delas (borda verde = salvou, vermelha = valor inválido).
 - **Pausar** (ou a tecla de pausa, padrão `Pause`) pausa tudo. Algumas funções têm tecla global
-  própria de ligar/desligar (Auto-ataque: `ataque_tecla_liga`, padrão `Insert`); o topo do painel
-  mostra as teclas ativas. **Desligar tudo** desliga tudo.
+  própria de ligar/desligar (Auto-ataque: `ataque_tecla_liga`, padrão `Insert`) e você
+  pode criar outras: veja "Atalhos". **Desligar tudo** desliga tudo.
   Fechar a janela também desliga tudo.
 - Erro inesperado numa função: ela tenta de novo sozinha; 3 erros em 2 min, ela desliga e dá bip.
   Imagem de referência faltando: desliga na hora dizendo qual.
@@ -29,7 +24,7 @@ mudar os números. Na 1ª vez tudo começa desligado; depois, veja "Lembrar como
   Se o config.json não puder ser salvo (OneDrive travando), aparece um aviso no registro.
 
 ## Perfis (Treino, Hunt...)
-Acima das abas (e no topo do modo compacto) fica uma linha com um botão por perfil.
+No topo do painel (e do modo compacto) fica uma linha com um botão por perfil.
 - **Clique num perfil:** liga as funções dele e desliga todas as outras. O perfil cujas funções são
   exatamente as ligadas fica verde. Clicar de novo nele desliga as dele.
 - **💾 salvar:** ligue as funções do jeito que quer e clique: o que está ligado agora vira o perfil.
@@ -38,40 +33,47 @@ Acima das abas (e no topo do modo compacto) fica uma linha com um botão por per
 - **Botão direito no perfil** (ou **✎**): editar nome e funções, marcadas por aba, ou excluir. O editor
   avisa quando duas marcadas brigam (ex.: Magic Level e Conjurar): só a que vem primeiro no painel liga.
 - Padrões (1ª vez): **Treino** = Ethereal Spear, Magic Level e Comida; **Hunt** = as das abas Caçada,
-  Ataque e Cura menos Cavebot, Gravar rota e Kite, + Comida. Ciclo offline e Conjurar ficam de fora do
+  Ataque e Cura menos Cavebot, Gravar rota, Kite, Utani hur e Mana shield, + Comida. Ciclo offline e Conjurar ficam de fora do
   Treino porque brigam com a Spear e o Magic Level. Tudo ajustável.
 - Ficam no config em `perfis` (lista de nome + chaves das funções); lógica em `app/perfis.py`.
   Apagar a lista (ou deixar `[]`) volta aos padrões.
 
 ## Lembrar como estava (ao fechar e abrir)
-- Ao fechar, o painel grava a posição da janela (modo completo e compacto), a aba aberta e as funções
-  ligadas (`painel_ligadas`). Ao abrir, volta para o mesmo lugar e aba e religa as mesmas funções assim
+- Ao fechar, o painel grava a posição da janela (modo completo e compacto) e as funções
+  ligadas (`painel_ligadas`). Ao abrir, volta para o mesmo lugar e religa as mesmas funções assim
   que achar o jogo (espera até 2 min o jogo abrir; depois desiste e avisa).
 - Travas: **Cavebot, Gravar rota, Kite e Ciclo offline nunca religam sozinhos** (andam sozinhos ou
   fecham o jogo; atributo `religar_ao_abrir = False`): o registro avisa para ligar na mão. Duas que
   brigam (ex.: Magic Level e Conjurar) não ligam juntas: fica a primeira do painel.
 - Posição: se a barra de cima do painel não cair em nenhum monitor (monitor desligado, resolução
   trocada), ele é puxado para dentro do monitor mais perto. Funciona com 2 monitores.
-- Desligar: chave **Ao abrir, religar o que estava ligado** no cartão Visual (aba Ferramentas),
+- Desligar: chave **Ao abrir, religar o que estava ligado** nos ajustes gerais (⚙ do topo),
   `painel_religar` no config. Lógica em `app/sessao.py`, teste em `ferramentas/teste_sessao.py`.
 
-## Visual do painel (minimalista, o único desde 09/12)
+## Visual do painel (caixas, desde 23/12)
 Janela sem borda, translúcida e sempre por cima, para deixar na frente do client sem atrapalhar.
 A leitura do jogo não é afetada por ela (o helper lê a janela do jogo direto, mesmo coberta).
-- **Mover:** arraste pela barra do topo (ou pelo rodapé / espaço vazio no modo compacto).
-  **Tamanho:** cantinho ◢ embaixo à direita. A posição é lembrada.
-- **◐ NN%:** transparência quando o mouse sai de cima do painel. Clique para trocar (100→40%),
-  roda do mouse em cima da barra para ajuste fino, botão direito volta a 100%. Com o mouse em cima
-  ele fica opaco (desligável em Ferramentas > Visual). Config: `painel_alpha`, `painel_opaco_mouse`.
-- **▭ / ▤:** modo **compacto** (só os liga/desliga, o status de quem está ligado e a última linha do
-  registro) ou **completo** (abas, ⚙ ajustes de cada função, registro). Config: `painel_compacto`.
-  No compacto a lista é pequena e rola (roda do mouse ou barrinha); o **⇕** no rodapé dele muda a
-  altura máxima da lista (`painel_mini_altura`, padrão 210 px).
+- **Mover:** arraste pela barra do topo (ou pelo rodapé / espaço vazio no modo compacto). A posição é lembrada; o
+  tamanho é sempre o certo para o conteúdo (o cantinho ◢ encolhe a altura até você reabrir).
+- **Opacidade:** barrinha no topo, de 40% a 100% (roda do mouse em cima = ajuste fino). Vale quando o mouse sai do
+  painel; com o mouse em cima ele fica opaco (desligável em ⚙ do topo). Config: `painel_alpha`, `painel_opaco_mouse`.
+- **compacto / completo:** o compacto é uma janela pequena só com os liga/desliga por grupo. Config: `painel_compacto`.
+- **⚙ do topo:** jeito de agir, nome da janela do jogo, tecla de pausa e opções do visual.
 - **📌** sempre por cima (verde = ligado). **—** minimiza, **✕** fecha (desliga tudo).
-- No completo, o status e a contagem só aparecem com a função ligada; **registro ▴** abre o
-  registro inteiro (fechado, mostra só a última linha). Passe o mouse no nome da função para ver a explicação.
-- O visual antigo (pedra) foi removido em 09/12. A tela fica em `app/ui/minimal.py`; a lógica
-  (ligar/desligar, campos, teclas globais, registro) fica em `app/ui/janela.py`.
+- **Cores das marcas:** verde = ligada, amarelo = pausada, vermelho = parou com erro, verde apagado = marcada, mas a
+  função dona está desligada (ex.: poção de vida com a Cura desligada).
+- **Faixa de baixo:** quantas estão ligadas e o que faz (ou está fazendo) a função debaixo do mouse. Erro aparece
+  ali sozinho. **registro ▴** abre o registro inteiro (fechado, mostra só a última linha).
+- Código: `app/ui/minimal.py` (a tela), `componentes.py` (marca, campo, lista...), `editores.py` (janelas de ajustes)
+  e `janela.py` (lógica). Teste: `ferramentas\teste_visual.py`.
+
+## Atalhos
+Caixa **Atalhos**, botão **editar**. Além das teclas fixas (pausa, Auto-ataque, Kite, Cura), crie as suas: cada uma
+liga/desliga uma função, troca de perfil, pausa tudo ou desliga tudo.
+- Atalho de perfil que já está valendo não desliga nada (diferente do clique no perfil).
+- Tecla já usada por outro atalho é recusada. Tecla que o helper aperta no jogo é aceita com aviso: as duas coisas
+  acontecem. Prefira uma tecla livre.
+- Config: `atalhos` (lista de `{"tecla", "acao"}`; ações `pausa`, `desligar`, `perfil:<nome>`, `funcao:<chave>`).
 
 ## Jogo sem foco
 O jogo não precisa estar em foco, só aberto (não minimizado). No topo aparece: jogo aberto / minimizado /
@@ -145,7 +147,7 @@ está debaixo do mouse); o mouse e o foco voltam no fim.
 - `gravar_tela.bat` grava 15 s da tela do jogo (4 por segundo) em `logs/diagnostico/gravacao/`, para medir.
 
 ## Aviso de loot raro
-Aba **Caçada**. Só olha a tela, não aperta nada. Cada corpo aberto vira uma linha no chat
+Caixa **Cavebot**. Só olha a tela, não aperta nada. Cada corpo aberto vira uma linha no chat
 ("17:55 Loot of dwarf guard: a double axe, a battle hammer, leather boots..."), e o nome do item raro vem
 colorido (verde, azul, roxo...). Linha nova com a cor mínima ou melhor = som curto de moeda.
 - **Deixe a aba Loot do chat aberta e visível.** Sem nenhuma linha "Loot of" na tela, o cartão avisa.
@@ -163,7 +165,7 @@ colorido (verde, azul, roxo...). Linha nova com a cor mínima ou melhor = som cu
   as cores. Testes: `ferramentas\teste_loot.py` (usa `ferramentas\loot_linha_exemplo.png`).
 
 ## Alarme de GM e PK
-Aba **Caçada**. Só olha a tela, não aperta nada. Toca uma sirene (dois tons, ~1,6 s) quando aparece
+Caixa **Alarmes**. Só olha a tela, não aperta nada. Toca uma sirene (dois tons, ~1,6 s) quando aparece
 um player com skull (PK) ou um GM.
 - **Skull:** as imagens das skulls (11x11) foram tiradas do próprio client (`C:\medivia\data.wad`,
   `images/game/skulls/`) e estão em `recursos/skulls/`. Procura no game window (acima da cabeça) e na
@@ -180,8 +182,29 @@ um player com skull (PK) ou um GM.
 - Ainda não foi visto um PK/GM de verdade na tela: se não tocar quando devia, rode `gravar_tela.bat`
   com ele na tela para medir. Testes: `ferramentas	este_alarme.py`.
 
+## Alarmes
+Caixa **Alarmes** (a marca do título liga todos os marcados). Toca a sirene no PC (`alarme_volume`); não aperta nada.
+
+| Alarme | Quando toca |
+|---|---|
+| Caiu do jogo | client fechado, ou o painel **Inventory** sumido por 5 s: deixe ele aberto e descoberto, senão toca à toa (minimizado não conta; com o Ciclo offline não toca) |
+| Cavebot travou | ele desligou com erro (toca 3 vezes e para) ou ficou 90 s no mesmo ponto sem luta |
+| Vida < N% | `aviso_vida_pct` (padrão 30), em 2 olhadas |
+| Player na tela | nome na Battlelist que não é bicho, ou com skull. A Battlelist precisa mostrar players |
+| Msg privada | aba de conversa nova (laranja) que não é de canal |
+| Player atacou | mensagem de dano com nome de player; a aba com o dano precisa estar aberta |
+| Acabou item | Repor flecha, Spear, Comida ou Anel e amuleto pararam por falta de item (acabou só o anel ou só o amuleto: um bip) |
+
+- **o que fazer** escolhe, para player, msg, atacou e item: só tocar, parar o Cavebot e o Kite, ou parar tudo
+  menos a cura (Cura, Anti-paralyze, Mana shield e os alarmes continuam). Para voltar, ligue de novo ou use o perfil.
+- `aviso_ignorar`: amigos que não tocam. Os nomes lidos não vão para o registro.
+- **Player na tela** compara com a lista de bichos de `../docs/wiki/`, que fica só no PC; sem ela só vale skull.
+- Ficam fora dos perfis, como o Vigia: trocar de perfil não desliga.
+- Ainda não vistos no jogo: a mensagem de dano de player e uma mensagem privada chegando.
+  Teste: `ferramentas\teste_avisos.py`.
+
 ## Auto-ataque
-Função própria na aba **Ataque**, para usar sozinha (você anda e ela luta) ou junto com o Cavebot.
+Função própria na caixa **Ataque**, para usar sozinha (você anda e ela luta) ou junto com o Cavebot.
 Precisa da **Battlelist** aberta (direita).
 - **Liga/desliga** pela caixinha ou pela tecla global `ataque_tecla_liga` (padrão `Insert`; funciona
   com o jogo em foco). Escolha uma tecla que não seja hotkey no client: a tecla também chega no jogo.
@@ -253,7 +276,7 @@ Aba Caçada. Só lê a tela, não aperta nada. A linha de status do cartão most
 Para lutar à distância (Archer): quando o bicho que você ataca chega perto, o helper dá um passo
 para trás no teclado e você continua atacando.
 
-- Liga/desliga pelo cartão na aba **Ataque** ou pela tecla global `kite_tecla_liga` (padrão `End`).
+- Liga/desliga pelo marca na caixa **Ataque** ou pela tecla global `kite_tecla_liga` (padrão `End`).
 - **Alvo** = o bicho com o contorno vermelho (o mesmo do Auto-ataque). Distância em SQM, como no
   jogo (o maior entre horizontal e vertical).
 - **Distância**: mantém o alvo entre `kite_dist_min` e `kite_dist_max` SQM (padrão 3 a 4; o limite
@@ -270,7 +293,7 @@ para trás no teclado e você continua atacando.
   do alvo e o nome lido.
 
 ## Loot do corpo
-Função própria na aba Caçada (o Auto-ataque continua só atacando e contando mortes). Ligue junto com o
+Função própria na caixa Cavebot (o Auto-ataque continua só atacando e contando mortes). Ligue junto com o
 **Auto-ataque** (que avisa quando o bicho morre) e, para esfolar, com a **Pele ao lootear** (tecla da faca).
 - Bicho morreu: por padrão (`corpo_andar` = 0) clica com o direito **de longe** e o jogo leva o personagem até o corpo (fluido); o helper espera parar, mede onde o corpo ficou e manda a faca. Com `corpo_andar` = 1 **anda no teclado** (as mesmas `cavebot_teclas`) até ficar colado no corpo, dá o
   **clique direito** nele (loot) e a faca da Pele ao lootear sai logo depois.
@@ -282,10 +305,10 @@ Função própria na aba Caçada (o Auto-ataque continua só atacando e contando
 - Testes sem o jogo: `python ferramentas\teste_corpo.py`.
 
 ## Cavebot
-Duas funções na aba Caçada, só de rota e andar. Precisa do **Minimap** (esquerda) e do **Health**
+Duas funções na caixa Cavebot, só de rota e andar. Precisa do **Minimap** (esquerda) e do **Health**
 abertos, com o minimapa centrado em você (botão Center) e sempre no mesmo zoom. Para caçar, ligue
 também o **Auto-ataque** (é ele que ataca, looteia e conta as mortes).
-1. **Cavebot: gravar rota** — ligue no começo da volta, ande a volta inteira (num andar só) e desligue
+1. **Cavebot: gravar rota** — ligue no começo da volta, ande a volta inteira e desligue
    perto de onde começou. A cada `rota_passo_px` pixels andados no minimapa (padrão 30) ele guarda um
    ponto (o minimapa inteiro naquele lugar; o da Larva Cave está em 16 px por tile). Desligou = salva em `recursos/rota/` (a rota anterior
    vai para `recursos/rota/anterior/`). Gravar de novo substitui a rota.
@@ -305,8 +328,23 @@ também o **Auto-ataque** (é ele que ataca, looteia e conta as mortes).
    - **Zoom do minimapa mudou** depois de gravar: ele percebe e desliga dizendo se é para apertar
      `+` ou `-` (testado com a rota antiga, que estava 4x mais longe). Também avisa ao ligar.
    - Para gravar a rota, ande como quiser (WASD, setas, clique): ele só olha o minimapa.
-   - **Vida:** curar é da função **Cura** (aba Cura). Abaixo de `cavebot_alerta_pct`% (padrão 30)
+   - **Vida:** curar é da função **Cura** (caixa Cura). Abaixo de `cavebot_alerta_pct`% (padrão 30)
      o Cavebot dá bip e não anda até subir (o Auto-ataque continua atacando).
+- **Ação no ponto** (botão na caixa Cavebot): só passar, escada ou buraco (descer/subir), abrir porta, esperar, falar,
+  apertar tecla ou ir para outro ponto. Para a porta, o ponto precisa estar logo antes dela (1 ou 2 tiles). Falar usa o
+  chat do jogo (`cavebot_chat_tecla`, padrão Enter): deixe o chat fechado. Se outra função precisa de uma hotkey de
+  letra ou número (ex.: cura no R) no meio da fala, ele manda o que já escreveu, fecha o chat e a hotkey sai em seguida;
+  tenta a fala de novo e, na 3ª interrupção, segue sem falar. F1 a F12 (com ou sem Shift/Ctrl/Alt) não esperam a fala.
+- **Ação não se repete parada:** se o ponto seguinte não aparece no minimapa (buraco na rota) e ele volta ao mesmo ponto,
+  esperar, falar e tecla em geral não saem de novo; depois de 5 voltas assim, desliga e pede para gravar a rota de novo.
+  Se uma luta te tira do lugar no meio da ação, ele volta ao ponto: *esperar* continua de onde parou e as outras
+  recomeçam (no máximo 5 vezes).
+- **Vários andares:** cada ponto guarda o andar. Ao gravar, a troca de andar vira ação de escada no ponto anterior:
+  **confira se é descer ou subir**. Andando, ele só segue depois de ver o minimapa do andar novo; tenta 4 vezes e
+  desliga avisando.
+- **Várias rotas:** em *ação no ponto*, escreva o nome em "Gravar numa rota nova" e grave; escolha a rota na caixa
+  (`rota_nome`; vazio = principal). Ficam em `recursos/rota/<nome>/`. Mudança de rota ou de ação só vale ao ligar o
+  Cavebot de novo. Teste: `ferramentas\teste_cavebot_acoes.py` (minimapas de mentira).
 - Todos os tempos são sorteados (reação, passos, esperas), no ritmo escolhido; a pausa de "distração"
   só acontece andando.
 - Não liga junto com a gravação nem com o Ciclo offline.
@@ -315,15 +353,20 @@ também o **Auto-ataque** (é ele que ataca, looteia e conta as mortes).
 - Refs: `recursos/minimap_ref.png` e `recursos/battlelist_ref.png` (tiradas em 08/12, 1920x1080, 100%).
 
 ## Cura
-Função própria na aba Cura (saiu do Cavebot em 08/12). Funciona sozinha ou junto com Cavebot,
+Função própria na caixa Cura (saiu do Cavebot em 08/12). Funciona sozinha ou junto com Cavebot,
 Auto-ataque e o resto. Precisa do painel **Health** aberto (a vida é a barra vermelha 15 px acima da
 borda da mana).
 - **Liga/desliga** pela caixinha ou pela tecla global `cura_tecla_liga` (padrão `Home`).
 - **Três tipos**, cada um com hotkey e limite de vida (%). Hotkey `-` = tipo desligado.
-  - **Magia:** `cura_magia_tecla` abaixo de `cura_magia_pct`% (padrão 70).
+  - **Magia em 3 níveis:** leve (`cura_leve_*`, padrão 90%), média (`cura_magia_*`) e forte (`cura_forte_*`, padrão
+    40%). Vale a de limite menor que a vida pede; sem mana para ela, a seguinte. A runa só entra no
+    lugar da média ou da forte, nunca da leve. Leve e forte começam desligadas.
+  - **Magia média:** `cura_magia_tecla` abaixo de `cura_magia_pct`% (padrão 70).
     **Sem mana:** antes de soltar, compara a mana com o custo `cura_magia_mana` (0 = descobre sozinho
     medindo quanto a mana caiu na 1ª vez). Soltou e a mana não caiu = não tinha mana: não fica tentando,
     espera a mana chegar no custo (sem custo conhecido, subir ~10% da barra). Poção e runa seguem normais.
+    **Não saiu 2 vezes seguidas e mana não falta** (hotkey errada, magia não aprendida): avisa no registro e usa
+    outro nível por ~10 s antes de tentar esse de novo. Sem outro nível para usar, continua tentando.
   - **Poção:** `cura_pocao_tecla` abaixo de `cura_pocao_pct`% (padrão 50).
   - **Runa:** `cura_runa_tecla` abaixo de `cura_runa_pct`% (padrão 35). No client, a hotkey da runa
     precisa estar como "usar em você mesmo".
@@ -345,7 +388,7 @@ borda da mana).
   melhorias de 08/12 da Cura, do Auto-ataque e do Cavebot, inclusive o zoom com a rota de verdade).
 
 ## Anti-paralyze
-Aba **Cura**. Paralisado com a vida **acima** de `paralisia_vida_pct` (padrão 80%), aperta a hotkey do
+Caixa **Cura**. Paralisado com a vida **acima** de `paralisia_vida_pct` (padrão 80%), aperta a hotkey do
 `incuro` (`paralisia_tecla`, padrão Shift+F2) para tirar o paralyze. Com a
 vida no limite ou abaixo, não aperta: a Cura tem prioridade (a magia de cura também tira o paralyze).
 - Lê o ícone de paralyze na linha de ícones à direita do Inventory (onde aparece a fome).
@@ -355,8 +398,21 @@ vida no limite ou abaixo, não aperta: a Cura tem prioridade (a magia de cura ta
   novo depois de ~1 s; depois de 3 sem efeito avisa no registro (sem mana? hotkey?) e vai mais devagar.
 - Hotkey com Shift traz o jogo para a frente por um instante a cada uso; uma tecla sem modificador evita.
 
+## Mana shield e Utani hur
+**Mana shield** (caixa Cura): mantém o escudo ligado; `shield_vida_pct` = só abaixo dessa vida. **Utani hur** (caixa
+Ataque): mantém a velocidade; `haste_so_andando` = só andando. Os dois leem o ícone no Inventory, apertam a hotkey
+do client (`shield_tecla`, `haste_tecla`) quando ele some e esperam a vez da Cura. Sem efeito em 3 apertos, avisam;
+em 8, desligam. O ícone do mana shield veio dos arquivos do client e ainda não foi visto no jogo.
+Teste: `ferramentas\teste_reforco.py`.
+
 ## Magia de área
-Aba **Ataque**. Solta a magia ou runa de área (ex.: **Great Fireball**) quando a Battlelist tem pelo
+**Em ordem** (caixa Ataque, *editar lista*, `area_lista`): cada linha tem tecla, número de bichos, distância
+(0 = na tela toda), mana mínima, vida mínima e bichos (`todos` ou nomes). Vale a primeira linha, de cima para baixo,
+que bate com tudo. `todos` tenta deixar players de fora pelo nome (precisa do bestiário, que fica só no PC), sem garantia:
+perto de players, escreva os nomes dos bichos. Com distância, conta as barras de vida perto de você, sem conferir o nome. Com mana mínima e a mana
+sem leitura, não solta. Lista vazia = usa a magia única dos ajustes abaixo.
+
+Caixa **Ataque**. Solta a magia ou runa de área (ex.: **Great Fireball**) quando a Battlelist tem pelo
 menos `area_qtd` bichos (padrão 3) chamados `area_nome` (padrão `minotaur guard`), apertando a hotkey
 `area_tecla` do client. `-` = só mostra a contagem no cartão.
 - Só conta o nome escrito: os nomes são lidos com o mesmo OCR do Auto-ataque (lido uma vez por
@@ -437,7 +493,7 @@ dá e para sozinha quando a capacidade acaba. Não liga junto com o Magic Level 
 - Teste: `ferramentas\teste_conjurar.py` (com `capacidade_exemplo.png` para o OCR).
 
 ## Reconectar
-Se o personagem cair, volta sozinho (aba Ferramentas). Só vigia depois de ver o Inventory com a função
+Se o personagem cair, volta sozinho (caixa Ferramentas). Só vigia depois de ver o Inventory com a função
 ligada. Sumiu o Inventory por `reconectar_espera_min..max` s (padrão 8–20), clica na ordem o OK do aviso
 de desconexão (opcional), o CLOSE do "Latest news", **Login** e **Enter**. Conta e senha ficam no client
 (Remember Me): a função **nunca digita nem guarda senha**.
@@ -450,8 +506,15 @@ de desconexão (opcional), o CLOSE do "Latest news", **Login** e **Enter**. Cont
 - Aviso de desconexão: se quiser que ela clique o OK, salve o botão recortado em `recursos/login/desconectado_ok.png`.
 - Teste: `ferramentas\teste_reconectar.py`; o `--teste` mostra o que ela vê na tela agora.
 
+## Anti-idle, anel e amuleto
+- **Anti-idle:** parado entre `idle_min` e `idle_max` minutos (6 a 11), vira o personagem com Ctrl+seta. Se você ou
+  outra função andou, a conta recomeça. Ainda não confirmado no jogo.
+- **Anel e amuleto:** lugar vazio no Inventory = aperta a hotkey do client que equipa (`equipar_anel_tecla`,
+  `equipar_amuleto_tecla`). 3 tentativas sem equipar = avisa e cuida só do outro;
+  acabaram os dois, para. O lugar do amuleto vazio ainda não foi visto no jogo.
+
 ## Vigia
-Fica de olho no helper e no personagem e resolve sozinho o que der para ele voltar a treinar (aba Ferramentas).
+Fica de olho no helper e no personagem e resolve sozinho o que der para ele voltar a treinar (caixa Ferramentas).
 **Não manda nada para o celular nem para a internet**: os avisos são só o registro do painel e um bip no PC.
 Ele **nunca aperta tecla nem clica**, nunca fecha o jogo; só religa/reinicia funções do próprio painel.
 Fica fora dos perfis (Treino, Hunt...): trocar de perfil não liga nem desliga o Vigia. Ligue uma vez (ele
@@ -560,7 +623,8 @@ auxiliador/
     ocr_windows.py      OCR do Windows: um PowerShell aberto (ocr_servidor.ps1) atende todas as leituras
     som.py              grava e toca os .wav (moeda do loot, sirene do alarme)
       __init__.py       lista FUNCOES (o painel monta um cartão por item)
-    ui/                 painel: minimal.py (a tela), janela.py (lógica do painel), widgets.py (escala, cores)
+    ui/                 painel: minimal.py (a tela), janela.py (lógica do painel), componentes.py (peças),
+                        editores.py (janelas de ajustes), widgets.py (escala, cores)
   recursos/             imagens de referência, modelos de dígitos, comidas/, login/
   logs/                 painel.log e prints de falha do Ciclo offline
   ferramentas/          scripts de diagnóstico (só leem, não clicam); rodar de dentro de auxiliador\

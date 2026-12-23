@@ -4,8 +4,14 @@ Função própria na aba Cura (saiu de dentro do Cavebot em 08/12). Funciona soz
 com o Auto-ataque ou com qualquer outra função ligada. Tecla global para ligar/desligar
 (`cura_tecla_liga`, padrão `home`).
 
-Três tipos, cada um com a sua hotkey e o seu limite de vida (%). Hotkey `-` = tipo desligado:
-- **Magia** (`cura_magia_*`): tempo de espera próprio (magia não divide exhaust com item).
+Cada tipo com a sua hotkey e o seu limite de vida (%). Hotkey `-` = tipo desligado:
+- **Magia** em 3 níveis (23/12): leve (`cura_leve_*`), média (`cura_magia_*`, as chaves de antes) e
+  forte (`cura_forte_*`). Tempo de espera próprio (magia não divide exhaust com item), um só para os
+  três. Vida abaixo de vários limites = o de limite MENOR que esteja ligado e com mana; sem mana para
+  ele, cai para o seguinte. Custo (`*_mana`), conferência e "sem mana, espero" são por nível.
+  "Sem mana para a magia" (runa no lugar, poção de mana) = sem mana para nenhum dos níveis que a vida
+  pede agora (com a vida acima de todos os limites: para nenhum nível ligado). Onde o texto abaixo
+  fala no "limite da magia", vale o MAIOR limite dos níveis ligados.
 - **Poção** e **Runa** (`cura_pocao_*`, `cura_runa_*`): dividem o mesmo tempo de espera (são itens).
   Se as duas valem na hora, usa a de limite MENOR (a de emergência). No client, a hotkey da runa
   precisa estar como "usar em você mesmo".
@@ -53,15 +59,21 @@ from .magia import LeitorMana
 
 # (tipo, nome no registro, chave da hotkey, chave do limite, relógio)
 TIPOS = (
+    ("leve", "magia leve", "cura_leve_tecla", "cura_leve_pct", "magia"),
     ("magia", "magia", "cura_magia_tecla", "cura_magia_pct", "magia"),
+    ("forte", "magia forte", "cura_forte_tecla", "cura_forte_pct", "magia"),
     ("pocao", "poção", "cura_pocao_tecla", "cura_pocao_pct", "item"),
     ("runa", "runa", "cura_runa_tecla", "cura_runa_pct", "item"),
 )
 MANA = ("mana", "poção de mana", "cura_mana_tecla", "cura_mana_pct", "item")
+MAGIAS = ("leve", "magia", "forte")   # níveis da magia de cura (chaves cura_<nível>_*; "magia" = média)
+CUSTOS = {"leve": "cura_leve_mana", "magia": "cura_magia_mana", "forte": "cura_forte_mana"}
 INTERVALO = (1.05, 1.4)   # segundos sorteados entre curas do mesmo relógio (exhaust ~1 s)
 CONFERIR_MAGIA = (0.45, 0.8)  # s depois de soltar a magia para ver se a mana caiu
 QUEDA_MIN = 0.015             # queda mínima da barra de mana (fração) que conta como "a magia saiu"
 SUBIR_SEM_CUSTO = 0.10        # sem custo conhecido: depois de falhar, espera a mana subir isso (fração)
+FALHAS_TROCA = 2              # vezes seguidas que o nível não sai, com mana, antes de dar a vez a outro
+FALHOU_ESPERA = (8.0, 12.0)   # s sem usar o nível que não saiu mesmo com mana, se houver outro para usar
 SEGURAR_EMERGENCIA = (0.8, 1.3)  # s que a emergência continua valendo depois da última olhada baixa
 
 
@@ -88,25 +100,42 @@ def usa(cfg, k_tecla):
     return cfg[k_tecla].strip() != "-" and bool(cfg.get(k_liga, True))
 
 
+def niveis(cfg):
+    """Níveis de magia de cura em uso (hotkey e interruptor)."""
+    return [t for t in MAGIAS if usa(cfg, info(t)[2])]
+
+
+def limite_magia(cfg):
+    """Maior limite de vida entre os níveis de magia em uso (0 = nenhum)."""
+    return max((cfg[info(t)[3]] for t in niveis(cfg)), default=0)
+
+
+def limite_troca(cfg):
+    """Vida em que a runa entra no lugar da magia: o maior limite entre a média e a forte em uso (0 =
+    nenhuma). A leve fica de fora: com o limite dela (90%) a runa seria gasta à toa."""
+    return max((cfg[info(t)[3]] for t in niveis(cfg) if t != "leve"), default=0)
+
+
 def runa_no_lugar(cfg, pct, pouca_mana):
     """True se a runa cura no lugar da magia agora: pouca mana, vida abaixo do limite da magia e
     as duas configuradas."""
-    return (pouca_mana and cfg.get("cura_runa_troca_ligada", True) and usa(cfg, "cura_magia_tecla") and usa(cfg, "cura_runa_tecla")
-            and pct < cfg["cura_magia_pct"])
+    return (pouca_mana and cfg.get("cura_runa_troca_ligada", True) and bool(niveis(cfg)) and usa(cfg, "cura_runa_tecla")
+            and pct < limite_troca(cfg))
 
 
-def escolher(cfg, pct, livres, mana=None, pouca_mana=False):
+def escolher(cfg, pct, livres, mana=None, pouca_mana=False, sem_mana=()):
     """Quais tipos apertar agora: no máximo um por relógio livre. `livres` = relógios ("magia",
-    "item") que já passaram do intervalo. Entre poção e runa vale a de limite menor.
+    "item") que já passaram do intervalo. Entre os níveis de magia, e entre poção e runa, vale o de
+    limite menor. `sem_mana` = níveis de magia sem mana agora (cai para o seguinte).
     `mana` = % de mana (ou None para não olhar): a poção de mana só usa o relógio de item se a
     vida não precisou dele. `pouca_mana` = True: com a vida abaixo do limite da magia, a runa
     entra no lugar da magia e a poção de mana espera (ver `runa_no_lugar`)."""
     trocar = runa_no_lugar(cfg, pct, pouca_mana)
     por_relogio = {}
     for tipo, _, k_tecla, k_pct, relogio in TIPOS:
-        if trocar and tipo == "magia":
+        if tipo in MAGIAS and (trocar or tipo in sem_mana):
             continue
-        limite = max(cfg[k_pct], cfg["cura_magia_pct"]) if trocar and tipo == "runa" else cfg[k_pct]
+        limite = max(cfg[k_pct], limite_troca(cfg)) if trocar and tipo == "runa" else cfg[k_pct]
         if relogio not in livres or not usa(cfg, k_tecla) or pct >= limite:
             continue
         atual = por_relogio.get(relogio)
@@ -135,8 +164,10 @@ class Cura(LacoRapido, Funcao):
                  "ou runa) quando ela cai abaixo do limite. Funciona com ou sem o Cavebot.")
     ajustes = [
         ["Ligar/desligar de qualquer lugar com a tecla", "cura_tecla_liga"],
-        ["Magia", "cura_magia_ligada", "hotkey", "cura_magia_tecla", "com a vida abaixo de", "cura_magia_pct", "%"],
-        ["Mana que a magia de cura gasta", "cura_magia_mana", "(0 = descobre sozinho; sem mana, espera em vez de ficar tentando)"],
+        ["Magia leve", "cura_leve_ligada", "hotkey", "cura_leve_tecla", "com a vida abaixo de", "cura_leve_pct", "%", "mana", "cura_leve_mana"],
+        ["Magia média", "cura_magia_ligada", "hotkey", "cura_magia_tecla", "com a vida abaixo de", "cura_magia_pct", "%", "mana", "cura_magia_mana"],
+        ["Magia forte", "cura_forte_ligada", "hotkey", "cura_forte_tecla", "com a vida abaixo de", "cura_forte_pct", "%", "mana", "cura_forte_mana"],
+        ["~Mana 0 = o helper descobre sozinho. Vida abaixo de vários limites: usa a do limite menor; sem mana para ela, a seguinte. Sem mana para nenhuma, espera em vez de ficar tentando."],
         ["Poção de vida", "cura_pocao_ligada", "hotkey", "cura_pocao_tecla", "com a vida abaixo de", "cura_pocao_pct", "%"],
         ["Runa (UH)", "cura_runa_ligada", "hotkey", "cura_runa_tecla", "com a vida abaixo de", "cura_runa_pct", "%"],
         ["Pouca mana: runa no lugar da magia", "cura_runa_troca_ligada", "com a mana abaixo de", "cura_runa_mana_pct", "%  (a runa passa a valer no limite da MAGIA, não no dela; desligado = só o limite da runa)"],
@@ -163,10 +194,18 @@ class Cura(LacoRapido, Funcao):
     def conferir_valores(self):
         c = self.cfg
         avisos = []
-        if usa(c, "cura_magia_tecla") and c["cura_magia_mana"] > c["mana_total"]:
-            avisos.append(f"a magia de cura gasta {c['cura_magia_mana']}, mais que a mana total "
-                          f"({c['mana_total']}): nunca vai sair")
-        if usa(c, "cura_mana_tecla") and usa(c, "cura_magia_tecla") and c["cura_mana_pct"] <= 0:
+        usados = niveis(c)
+        for t in usados:
+            if c[CUSTOS[t]] > c["mana_total"]:
+                avisos.append(f"a {info(t)[1]} de cura gasta {c[CUSTOS[t]]}, mais que a mana total "
+                              f"({c['mana_total']}): nunca vai sair")
+        # do mais leve para o mais forte os limites têm de descer
+        for i, fraco in enumerate(usados):
+            for forte in usados[i + 1:]:
+                if c[info(forte)[3]] >= c[info(fraco)[3]]:
+                    avisos.append(f"o limite da {info(forte)[1]} ({c[info(forte)[3]]}%) devia ser menor que o "
+                                  f"da {info(fraco)[1]} ({c[info(fraco)[3]]}%)")
+        if usa(c, "cura_mana_tecla") and usados and c["cura_mana_pct"] <= 0:
             avisos.append("poção de mana com 0%: nunca vai ser usada")
         return avisos
 
@@ -179,9 +218,11 @@ class Cura(LacoRapido, Funcao):
         self.zero_desde = None     # desde quando a vida lida é 0%
         self.emergencia_ate = 0.0
         self.avisou_magia = False
-        self.magia_conferir = None   # (hora de conferir, mana antes) depois de soltar a magia
-        self.magia_custo = None      # custo aprendido (fração da barra)
-        self.magia_esperar = None    # sem mana: só volta a soltar com a mana >= isso (fração)
+        self.magia_conferir = None   # (hora de conferir, mana antes, hora da tecla, nível) depois de soltar
+        self.custos = {}             # nível -> custo aprendido (fração da barra)
+        self.esperas = {}            # nível -> sem mana: só volta a soltar com a mana >= isso (fração)
+        self.falhas = {}             # nível -> vezes seguidas que não saiu com mana de sobra
+        self.falhou = {}             # nível -> até quando evitar (não saiu com mana de sobra: hotkey errada?)
         self.falta_mana = False      # última olhada: mana abaixo do custo da magia (não só conferindo)
         if all(not usa(self.cfg, k) for _, _, k, _, _ in TIPOS + (MANA,)):
             self.log("nenhum tipo de cura ligado (interruptores desligados ou hotkey -): só vou mostrar a vida", "aviso")
@@ -201,50 +242,81 @@ class Cura(LacoRapido, Funcao):
         return None if mana_f is None else mana_f * 100
 
     # ----- mana da magia -----
-    def custo_magia(self):
-        """Custo da magia de cura em fração da barra de mana (config ou aprendido), ou None."""
-        c = self.cfg["cura_magia_mana"]
+    @property
+    def magia_custo(self):
+        return self.custos.get("magia")
+
+    @property
+    def magia_esperar(self):
+        return self.esperas.get("magia")
+
+    def custo_magia(self, nivel="magia"):
+        """Custo da magia de cura do nível em fração da barra de mana (config ou aprendido), ou None."""
+        c = self.cfg[CUSTOS[nivel]]
         if c > 0:
             return min(1.0, c / max(1, self.cfg["mana_total"]))
-        return self.magia_custo
+        return self.custos.get(nivel)
 
-    def magia_sem_mana(self, mana_f):
-        """True se não vale soltar a magia agora (não tem mana). Também confere a última magia.
-        `self.falta_mana` fica True só quando o motivo é falta de mana (não quando ainda está
-        conferindo a última magia)."""
+    def magia_sem_mana(self, mana_f, pct=0.0):
+        """Níveis de magia que não vale soltar agora (sem mana, ou ainda conferindo a última: todos).
+        `self.falta_mana` fica True só quando nenhum nível que a vida (`pct`, em %) pede tem mana;
+        com a vida acima de todos os limites, quando nenhum nível ligado tem mana."""
         self.falta_mana = False
-        if mana_f is None:
-            return False
+        usados = niveis(self.cfg)
+        if mana_f is None or not usados:
+            return set()
         agora = time.monotonic()
         if self.magia_conferir is not None and agora >= self.magia_conferir[0]:
-            _, antes, t_tecla = self.magia_conferir
+            _, antes, t_tecla, nivel = self.magia_conferir
             self.magia_conferir = None
             queda = antes - mana_f
+            nome = info(nivel)[1]
             if queda < QUEDA_MIN and self.relogio.atrapalhou(self.chave, t_tecla):
                 # outra função soltou magia junto: a de cura caiu no exhaust, não é falta de mana
-                self.magia_esperar = None
+                self.esperas.pop(nivel, None)
             elif queda >= QUEDA_MIN:
-                if self.cfg["cura_magia_mana"] <= 0 and self.magia_custo is None:
-                    self.magia_custo = queda
-                    self.log(f"magia de cura gasta ~{queda * self.cfg['mana_total']:.0f} de mana (medido)", "ok")
-                self.magia_esperar = None
+                if self.cfg[CUSTOS[nivel]] <= 0 and nivel not in self.custos:
+                    self.custos[nivel] = queda
+                    self.log(f"{nome} de cura gasta ~{queda * self.cfg['mana_total']:.0f} de mana (medido)", "ok")
+                self.esperas.pop(nivel, None)
+                self.falhou.pop(nivel, None)
+                self.falhas.pop(nivel, None)
+            elif (self.custo_magia(nivel) or 9) <= mana_f:
+                # uma falha só pode ser atraso do jogo ou magia solta na mão: tenta o mesmo nível de novo
+                self.falhas[nivel] = self.falhas.get(nivel, 0) + 1
+                if self.falhas[nivel] >= FALHAS_TROCA:
+                    self.falhou[nivel] = agora + self.h.entre(*FALHOU_ESPERA)
+                    self.log(f"{nome} de cura não saiu {self.falhas[nivel]} vezes e mana não falta: confira a "
+                             "hotkey no client. Uso outro nível por uns segundos, se tiver", "aviso")
             else:
-                custo = self.custo_magia()
-                self.magia_esperar = min(1.0, custo if custo else mana_f + SUBIR_SEM_CUSTO)
-                self.log(f"magia de cura não saiu (mana não caiu): sem mana, espero chegar em "
-                         f"{self.magia_esperar * self.cfg['mana_total']:.0f}", "aviso")
+                custo = self.custo_magia(nivel)
+                self.esperas[nivel] = min(1.0, custo if custo else mana_f + SUBIR_SEM_CUSTO)
+                self.log(f"{nome} de cura não saiu (mana não caiu): sem mana, espero chegar em "
+                         f"{self.esperas[nivel] * self.cfg['mana_total']:.0f}", "aviso")
         if self.magia_conferir is not None:
-            return True   # ainda conferindo a última: não solta outra
-        custo = self.custo_magia()
-        if custo is not None and mana_f < custo:
-            self.falta_mana = True
-            return True
-        if self.magia_esperar is not None:
-            if mana_f < self.magia_esperar:
-                self.falta_mana = True
-                return True
-            self.magia_esperar = None
-        return False
+            return set(usados)   # ainda conferindo a última: não solta outra
+        sem = set()
+        for nivel in usados:
+            custo = self.custo_magia(nivel)
+            if custo is not None and mana_f < custo:
+                sem.add(nivel)
+                continue
+            if nivel in self.esperas:
+                if mana_f < self.esperas[nivel]:
+                    sem.add(nivel)
+                else:
+                    del self.esperas[nivel]
+        aplicaveis = [t for t in usados if pct < self.cfg[info(t)[3]]] or usados
+        self.falta_mana = all(t in sem for t in aplicaveis)
+        return sem | self.evitar([t for t in aplicaveis if t not in sem], agora)
+
+    def evitar(self, podem, agora):
+        """Dos níveis que daria para soltar, os que falharam há pouco. Nunca todos: se só sobram eles,
+        libera o que falhou há mais tempo (tentar é melhor que não curar)."""
+        ruins = {t for t in podem if self.falhou.get(t, 0.0) > agora}
+        if ruins and len(ruins) == len(podem):
+            ruins.discard(min(ruins, key=self.falhou.get))
+        return ruins
 
     def pouca_mana(self, mana_f):
         """True se a runa deve curar no lugar da magia: sem mana nem para a magia, ou mana abaixo
@@ -295,21 +367,22 @@ class Cura(LacoRapido, Funcao):
         emergencia = pct < self.cfg["cura_emergencia_pct"]
         if emergencia:
             self.emergencia_ate = agora + self.h.entre(*SEGURAR_EMERGENCIA)
-        precisa_mana = usa(self.cfg, "cura_magia_tecla") or usa(self.cfg, MANA[2])
+        magias = niveis(self.cfg)
+        precisa_mana = bool(magias) or usa(self.cfg, MANA[2])
         mana_f = self.health.fracao(img) if precisa_mana else None
         mana = self.ler_mana(mana_f)
         livres = {r for r in self.t if agora - self.t[r] >= self.espera[r]}
-        sem_mana = self.magia_sem_mana(mana_f) if usa(self.cfg, "cura_magia_tecla") else False
-        if sem_mana:
-            livres.discard("magia")
+        sem = self.magia_sem_mana(mana_f, pct)
+        if not magias:
+            self.falta_mana = False
         pouca = self.pouca_mana(mana_f)
-        if mana is not None and usa(self.cfg, "cura_magia_tecla") and not self.falta_mana:
+        if mana is not None and magias and not self.falta_mana:
             mana = None   # último caso: com mana para a magia, não toma poção de mana
-        tipos = escolher(self.cfg, pct, livres, mana, pouca)
+        tipos = escolher(self.cfg, pct, livres, mana, pouca, sem)
         texto = f"vida {pct:.0f}%" + (f"  ·  mana {mana_f * 100:.0f}%" if mana_f is not None else "")
         if runa_no_lugar(self.cfg, pct, pouca):
             texto += "  ·  pouca mana: runa no lugar da magia"
-        elif sem_mana and self.magia_conferir is None and pct < self.cfg["cura_magia_pct"]:
+        elif self.falta_mana and self.magia_conferir is None and pct < limite_magia(self.cfg):
             texto += "  ·  sem mana p/ magia, esperando"
         if not tipos:
             self.status(("EMERGÊNCIA  ·  " if emergencia else "") + texto, "aviso" if emergencia else "ok")
@@ -318,7 +391,7 @@ class Cura(LacoRapido, Funcao):
         tipos.sort(key=lambda t: (t == "mana", self.h.entre(0, 1)))
         for tipo in tipos:
             _, nome, k_tecla, _, relogio = info(tipo)
-            magia = tipo == "magia"
+            magia = tipo in MAGIAS
             if magia and not self.relogio.reservar(self.chave):
                 continue  # exhaust de outra magia que acabou de sair: a próxima olhada solta
             self.status(f"{'EMERGÊNCIA: ' if emergencia else ''}usando {nome} ({texto})", "aviso")
@@ -331,7 +404,7 @@ class Cura(LacoRapido, Funcao):
             if self.tecla_magia(tecla) if magia else self.ctx.entrada.tecla(self.jogo, tecla):
                 if magia and mana_f is not None:
                     agora = time.monotonic()
-                    self.magia_conferir = (agora + self.h.entre(*CONFERIR_MAGIA), mana_f, agora)
+                    self.magia_conferir = (agora + self.h.entre(*CONFERIR_MAGIA), mana_f, agora, tipo)
                 self.t[relogio] = time.monotonic()
                 self.espera[relogio] = self.h.entre(*INTERVALO)
                 self.somar(f"curas ({nome})" if tipo != "mana" else "poções de mana")
