@@ -102,7 +102,8 @@ def verificar(com_ocr=True):
     nomes = ["spear_ref.png", "inventory_ref.png", "hunting_arrow_ref.png", "fed_ref.png",
              "fome_ref.png", "backpack_ref.png", "container_subir_ref.png", "health_ref.png",
              "minimap_ref.png", "battlelist_ref.png", "tasks_ref.png", "loot_ref.png",
-             "experiencia_ref.png", "paralisia_ref.png"]
+             "experiencia_ref.png", "paralisia_ref.png", "haste_ref.png", "manashield_ref.png",
+             "manashield_new_ref.png", "slot_anel_ref.png", "slot_amuleto_ref.png"]
     caminhos = [RECURSOS / n for n in nomes] + [LOGIN / f"{n}.png" for n in REFS_LOGIN]
     ruins = []
     for p in caminhos:

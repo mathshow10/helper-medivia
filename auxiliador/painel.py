@@ -32,13 +32,14 @@ def unica_copia():
 
 def testar():
     from app.config import Config
-    from app.funcoes import alarme, area, ataque, cavebot, comida, conjurar, cura, flecha, kite, loot, magia, offline, paralisia, reconectar, pele, placar, spear, vigia
+    from app.funcoes import alarme, antiidle, area, ataque, avisos, cavebot, comida, conjurar, cura, equipar, flecha, kite, loot, magia, offline, paralisia, reconectar, pele, placar, reforco, spear, vigia
     janela = Config()["janela"]
     for nome, f in (("Spear", spear.testar), ("Repor flecha", flecha.testar), ("Tirar pele", pele.testar), ("Aviso de loot", loot.testar), ("Alarme GM/PK", alarme.testar),
                     ("Auto-ataque", ataque.testar), ("Kite", kite.testar), ("Cavebot", cavebot.testar), ("Cura", cura.testar), ("Anti-paralyze", paralisia.testar), ("Magia de área", area.testar),
                     ("Comida", comida.testar),
                     ("Magic Level", magia.testar), ("Conjurar até o cap", conjurar.testar), ("Ciclo offline", offline.testar), ("Reconectar", reconectar.testar), ("Vigia", vigia.testar),
-                    ("Placar da caçada", placar.testar)):
+                    ("Placar da caçada", placar.testar), ("Utani hur e Mana shield", reforco.testar), ("Anti-idle", antiidle.testar),
+                    ("Anel e amuleto", equipar.testar), ("Alarmes", avisos.testar)):
         print(f"--- {nome}")
         try:
             f(janela)

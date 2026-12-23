@@ -73,6 +73,8 @@ _VK.update({"space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, "backspace":
             "page down": 0x22, "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
             **{f"num {n}": 0x60 + n for n in range(10)}})
 _WM_KEYDOWN, _WM_KEYUP = 0x0100, 0x0101
+_WM_CHAR = 0x0102
+TEXTO_MAX = 100
 _user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 _user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 _user32.GetForegroundWindow.restype = wintypes.HWND
@@ -145,6 +147,25 @@ class Entrada:
                 _user32.PostMessageW(hwnd, _WM_KEYDOWN, vk, desce | (1 << 30))
         finally:
             _user32.PostMessageW(hwnd, _WM_KEYUP, vk, desce | (3 << 30))
+        return True
+
+    def digitar(self, jogo, texto):
+        """Escreve `texto` no jogo em segundo plano (WM_CHAR), letra a letra, com intervalos variados.
+        O chat já tem de estar aberto; não manda Enter. False se não deu (jogo fechado, texto vazio,
+        maior que TEXTO_MAX, com quebra de linha/controle ou emoji)."""
+        texto = str(texto or "")
+        if not texto.strip() or len(texto) > TEXTO_MAX:
+            return False
+        if any(ord(c) < 32 or ord(c) == 127 or ord(c) > 0xFFFF for c in texto):
+            return False
+        hwnd = jogo.achar()
+        if not hwnd:
+            return False
+        with self._trava:
+            for c in texto:
+                if not _user32.PostMessageW(hwnd, _WM_CHAR, ord(c), 1):
+                    return False
+                time.sleep(self.h.entre(0.05, 0.14))
         return True
 
     def clique_direito(self, jogo, x, y, raio=None):

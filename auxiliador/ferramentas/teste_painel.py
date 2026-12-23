@@ -58,7 +58,7 @@ p.processar_fila()
 d = cc.texto_dica()
 check("conjura em 516 e um texto bem comprido" in d and "mana 516" in d,
       "dica mostra o status inteiro e os detalhes da função")
-dc = M.Dica(cc.lbl_status, cc.texto_dica, espera=0)
+dc = M.Dica(cc.marcas[0], cc.texto_dica, espera=0)
 dc._mostrar(); p.raiz.update(); check(dc.janela is not None and "516" in dc.lbl.cget("text"), "dica abre")
 dc._refazer(); dc._esconder(); check(dc.janela is None, "dica fecha")
 p.raiz.destroy()

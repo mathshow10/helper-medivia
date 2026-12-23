@@ -17,11 +17,11 @@ Este módulo não sabe nada de tela: o painel (app/ui) chama `aplicar` e mostra 
 
 FORA_DO_PADRAO = {
     "treino": {"offline", "conjurar"},
-    "hunt": {"cavebot", "rota_gravar", "kite"},
+    "hunt": {"cavebot", "rota_gravar", "kite", "haste", "shield"},  # as duas últimas precisam de tecla
 }
 ABAS_DO_PADRAO = {"treino": ("treino",), "hunt": ("cacada", "ataque", "cura")}
 # Funções que nenhum perfil liga nem desliga (o Vigia fica ligado por cima de qualquer perfil)
-SEMPRE = {"vigia"}
+SEMPRE = {"vigia", "avisos"}
 NOME_MAX = 20
 PERFIS_MAX = 12
 

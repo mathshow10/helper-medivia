@@ -12,7 +12,7 @@ import keyboard
 from .. import perfis as P
 from .. import sessao as S
 from .. import tela
-from ..config import LOGS
+from ..config import ESQUEMA, LOGS, eh_hotkey
 from ..funcoes import FUNCOES  # noqa: F401  (minimal.py usa J.FUNCOES)
 
 # rótulos curtos dos campos do config (o texto longo vem do ESQUEMA e aparece como dica)
@@ -60,7 +60,7 @@ ROTULOS = {
     "magia_gatilho_max": "gasta a partir de (máx)",
     "mana_total": "mana máxima",
     "cura_mana_ligada": "usar poção de mana",
-    "cura_magia_ligada": "usar magia de cura",
+    "cura_magia_ligada": "magia média",
     "cura_pocao_ligada": "usar poção de vida",
     "cura_runa_ligada": "usar runa de cura",
     "cura_runa_troca_ligada": "runa no lugar da magia",
@@ -90,6 +90,28 @@ ROTULOS = {
     "corpo_passo": "tempo por tile",
     "ataque_luta_max": "desistir após (s)",
     "ataque_task": "task",
+    "cura_leve_ligada": "magia leve",
+    "cura_leve_tecla": "magia leve: tecla",
+    "cura_leve_pct": "magia leve: vida",
+    "cura_magia_tecla": "magia média: tecla",
+    "cura_magia_pct": "magia média: vida",
+    "cura_forte_ligada": "magia forte",
+    "cura_forte_tecla": "magia forte: tecla",
+    "cura_forte_pct": "magia forte: vida",
+    "aviso_queda_ligado": "alarme: caiu do jogo",
+    "aviso_cavebot_ligado": "alarme: Cavebot travou",
+    "aviso_vida_ligado": "alarme: vida baixa",
+    "aviso_vida_pct": "alarme: vida abaixo de",
+    "aviso_player_ligado": "alarme: player na tela",
+    "aviso_msg_ligado": "alarme: mensagem privada",
+    "aviso_atacou_ligado": "alarme: player atacou",
+    "aviso_item_ligado": "alarme: acabou item",
+    "aviso_player_acao": "player na tela: o que fazer",
+    "aviso_msg_acao": "mensagem privada: o que fazer",
+    "aviso_atacou_acao": "player atacou: o que fazer",
+    "aviso_item_acao": "acabou item: o que fazer",
+    "aviso_ignorar": "amigos",
+    "alarme_volume": "volume do alarme",
 }
 
 LINHAS_GERAIS = [
@@ -104,7 +126,8 @@ RITMO_TEXTO = {
     "calmo": "Demora mais, varia bastante e às vezes dá uma pausa no meio.",
 }
 LARGURA_CAMPO = {"janela": 14, "tecla_pausa": 8, "offline_exe": 24, "ataque_alvos": 26, "ataque_prioridade": 26,
-                 "ataque_ignorar": 26, "area_nome": 20}
+                 "ataque_ignorar": 26, "area_nome": 20, "alarme_skulls": 34, "alarme_gm_nomes": 14,
+                 "kite_bichos": 24, "cavebot_teclas": 9, "aviso_ignorar": 26}
 MAX_LINHAS_LOG = 400
 
 # Abas do painel, na ordem em que aparecem.
@@ -139,6 +162,18 @@ ABA_VAZIA = {
 def aba_de(funcao):
     aba = getattr(funcao, "aba", None) or ABA_DA_FUNCAO.get(funcao.chave, "ferramentas")
     return aba if aba in dict(ABAS) else "ferramentas"
+
+
+# ---------- atalhos ----------
+def atalhos_fixos(funcoes):
+    """[(chave do config, o que faz)] das teclas globais que sempre existem (pausa e as das funções)."""
+    return [("tecla_pausa", "pausa tudo")] + [(f.tecla_liga, f"liga {f.nome}") for f in funcoes if f.tecla_liga]
+
+
+def atalho_valido(a):
+    return isinstance(a, dict) and isinstance(a.get("tecla"), str) and isinstance(a.get("acao"), str) \
+        and a["tecla"].strip() not in ("", "-")
+
 
 log_arquivo = logging.getLogger("helper")
 NIVEL_LOG = {"erro": logging.ERROR, "aviso": logging.WARNING}
@@ -343,7 +378,8 @@ class Painel:
         self.escrever_log(f"jeito de agir: {dict(RITMOS)[ritmo]}", "ok")
 
     def registrar_hotkey(self):
-        """Teclas globais: a de pausa e a de ligar/desligar de cada função que tem `tecla_liga`."""
+        """Teclas globais: a de pausa, a de ligar/desligar de cada função que tem `tecla_liga` e os
+        atalhos que o usuário criou (`atalhos`). Tecla repetida: vale a primeira, e o registro avisa."""
         for h in [self.hotkey] + list(self.hotkeys_funcao.values()):
             if h is None:
                 continue
@@ -353,29 +389,106 @@ class Painel:
                 pass
         self.hotkey = None
         self.hotkeys_funcao = {}
-        textos = []
-        tecla = self.cfg["tecla_pausa"]
-        try:
-            self.hotkey = keyboard.add_hotkey(tecla, lambda: self.fila.put(("pausa",)))
-            textos.append(f"{tecla} = pausar")
-        except Exception as e:
-            self.escrever_log(f"não consegui usar a tecla de pausa '{tecla}': {e}", "erro")
-        usadas = {tecla.strip().lower()}
-        for f in self.funcoes:
-            if not f.tecla_liga:
-                continue
-            t = self.cfg[f.tecla_liga]
-            if t.strip().lower() in usadas:
-                self.escrever_log(f"a tecla '{t}' de {f.nome} já é usada por outra tecla do painel; "
-                                  "escolha outra", "erro")
-                continue
+        textos, usadas = [], set()
+
+        def registrar(tecla, evento, nome):
+            t = str(tecla).strip().lower()
+            if t in ("", "-"):
+                return None
+            if t in usadas:
+                self.escrever_log(f"a tecla '{t}' ({nome}) já é usada por outro atalho do painel; escolha outra", "erro")
+                return None
             try:
-                self.hotkeys_funcao[f] = keyboard.add_hotkey(t, lambda f=f: self.fila.put(("alternar", f)))
-                usadas.add(t.strip().lower())
-                textos.append(f"{t} = {f.nome}")
+                h = keyboard.add_hotkey(t, lambda: self.fila.put(evento))
             except Exception as e:
-                self.escrever_log(f"não consegui usar a tecla '{t}' de {f.nome}: {e}", "erro")
+                self.escrever_log(f"não consegui usar a tecla '{t}' ({nome}): {e}", "erro")
+                return None
+            usadas.add(t)
+            textos.append(f"{t} = {nome}")
+            return h
+        self.hotkey = registrar(self.cfg["tecla_pausa"], ("pausa",), "pausar")
+        for f in self.funcoes:
+            if f.tecla_liga:
+                h = registrar(self.cfg[f.tecla_liga], ("alternar", f), f.nome)
+                if h is not None:
+                    self.hotkeys_funcao[f] = h
+        for i, a in enumerate(self.cfg["atalhos"]):
+            if atalho_valido(a):
+                h = registrar(a["tecla"], ("atalho", a["acao"]), self.texto_acao_atalho(a["acao"]))
+                if h is not None:
+                    self.hotkeys_funcao[f"atalho {i}"] = h
         self.lbl_sessao.config(text="helper do Medivia" + "".join(f"  ·  {x}" for x in textos))
+
+    def opcoes_atalho(self):
+        """[(ação, texto)] do que um atalho pode fazer."""
+        acoes = ["pausa", "desligar"] + [f"perfil:{p['nome']}" for p in self.perfis] \
+            + [f"funcao:{f.chave}" for f in self.funcoes]
+        return [(a, self.texto_acao_atalho(a)) for a in acoes]
+
+    def texto_acao_atalho(self, acao):
+        tipo, _, alvo = acao.partition(":")
+        if tipo == "funcao":
+            f = next((f for f in self.funcoes if f.chave == alvo), None)
+            return f"liga {f.nome}" if f else f"função {alvo} (não existe)"
+        return {"pausa": "pausa tudo", "desligar": "desliga tudo", "perfil": f"perfil {alvo}"}.get(tipo, acao)
+
+    def dono_da_tecla(self, tecla):
+        """("painel", o que faz) se a tecla já é atalho; ("jogo", ajuste) se é hotkey do client que o
+        helper aperta; None se está livre."""
+        t = tecla.strip().lower()
+        fixos = atalhos_fixos(self.funcoes)
+        for chave, texto in fixos:
+            if str(self.cfg[chave]).strip().lower() == t:
+                return "painel", texto
+        for a in self.cfg["atalhos"]:
+            if atalho_valido(a) and a["tecla"].strip().lower() == t:
+                return "painel", self.texto_acao_atalho(a["acao"])
+        for chave in ESQUEMA:
+            if eh_hotkey(chave) and chave not in dict(fixos) and str(self.cfg[chave]).strip().lower() == t:
+                return "jogo", ROTULOS.get(chave, chave)
+        for linha in self.cfg["area_lista"]:
+            if isinstance(linha, dict) and str(linha.get("tecla", "")).strip().lower() == t:
+                return "jogo", f"magia de área {linha.get('nome', '')}".strip()
+        if t in str(self.cfg["cavebot_teclas"]).lower().split():
+            return "jogo", "andar"
+        return None
+
+    def executar_atalho(self, acao):
+        tipo, _, alvo = acao.partition(":")
+        if tipo == "pausa":
+            self.alternar_pausa()
+        elif tipo == "desligar":
+            self.desligar_tudo()
+        elif tipo == "perfil":
+            if P.achar(self.perfis, alvo) is None:
+                self.escrever_log(f"o perfil {alvo} do atalho não existe mais", "erro")
+            elif (self.perfil_valendo() or "").lower() == alvo.lower():
+                self.escrever_log(f"o perfil {alvo} já está valendo", "info")
+            else:
+                self.aplicar_perfil(alvo)
+        elif tipo == "funcao":
+            f = next((f for f in self.funcoes if f.chave == alvo), None)
+            if f is None:
+                self.escrever_log(f"a função {alvo} do atalho não existe", "erro")
+                return
+            self.escrever_log(f"{f.nome}: {'desligando' if f.ligada else 'ligando'} pelo atalho", "info")
+            self.alternar(f, not f.ligada)
+
+    # O que um alarme nunca desliga: você continua no meio dos bichos e precisa disso para não morrer.
+    PROTEGEM = ("cura", "paralisia", "shield", "alarme", "avisos", "vigia")
+
+    def parar_por_alarme(self, motivo):
+        """Ação "parar tudo" de um alarme: desliga tudo que age, menos o que protege o personagem.
+        (A pausa pararia a Cura junto; por isso não é usada aqui.)"""
+        paradas = [f for f in self.funcoes if f.ligada and f.chave not in self.PROTEGEM]
+        for f in paradas:
+            self.alternar(f, False)
+        if paradas:
+            self.escrever_log(f"{motivo}: desliguei " + ", ".join(f.nome for f in paradas)
+                              + " (a Cura e os alarmes continuam)", "aviso")
+
+    def ao_desligar(self, funcao):
+        """Gancho da tela: a função acabou de parar."""
 
     # ---------- registro ----------
     def escrever_log(self, msg, nivel="info"):
@@ -417,6 +530,7 @@ class Painel:
                 if not erro:
                     c.definir_status("desligada", "info")
                 c.atualizar_stats()
+                self.ao_desligar(ev[1])
             elif tipo == "config":  # uma função mudou um valor sozinha: atualiza as caixinhas
                 _, chave, valor = ev
                 for c in list(self.cartoes.values()) + [self.cartao_geral]:
@@ -424,6 +538,10 @@ class Painel:
                         c.entradas[chave].definir(valor)
             elif tipo == "pausa":
                 self.alternar_pausa()
+            elif tipo == "pausar":
+                self.parar_por_alarme(ev[1])
+            elif tipo == "atalho":
+                self.executar_atalho(ev[1])
             elif tipo == "ligar":  # uma função pediu para ligar outra (Conjurar -> Magic Level)
                 _, chave, motivo = ev
                 g = next((g for g in self.funcoes if g.chave == chave), None)
