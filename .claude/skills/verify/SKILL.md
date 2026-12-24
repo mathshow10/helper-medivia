@@ -5,8 +5,13 @@ description: Confere uma mudança no Auxiliador rodando os testes e a leitura de
 
 Rode tudo de dentro de `auxiliador/`.
 
+**Antes dos passos 2 e 3:** os dois regravam o `config.json` ao ler. Copie o arquivo para a pasta temporária do sistema, fora do
+repositório, e aponte a variável `AUXILIADOR_CONFIG` para a cópia. Vale também para testar valor inválido.
+
 1. **Testes:** `python ferramentas/rodar_testes.py`. Não precisa do jogo e não aperta nada. Se a mudança não tem teste,
-   crie um `ferramentas/teste_*.py` que falhe sem ela.
+   crie um `ferramentas/teste_*.py` que falhe sem ela. Se em `teste_melhorias.py` falhar só o item "rota antiga", a causa pode
+   ser a rota gravada neste PC (`recursos/rota/`): rode o mesmo teste na `main`, aqui. Se falhar igual, é a rota; se só falhar no
+   branch, é a mudança. O GitHub Actions não serve para isso: lá não há rota, e o teste pula essa parte.
 2. **Conferência:** `python painel.py --verificar`. Confere pacotes, imagens de referência, configuração e OCR.
 3. **Leitura de verdade, só com o jogo aberto:** `python painel.py --teste`. Lê a tela uma vez, sem apertar nada.
    Compare o que ele leu com o que está na tela, principalmente vida, mana e a parte que mudou.
