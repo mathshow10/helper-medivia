@@ -5,12 +5,13 @@
 !/.gitattributes
 !/.gitignore
 !/README.md
+!/CLAUDE.md
 !/auxiliador/
 !/docs/
 /docs/*
 !/docs/imagens/
 !/docs/PRINCIPIOS.md
-# Do Claude Code, só a skill de conferência. Agentes, regras e notas ficam no PC.
+# Do Claude Code, só o CLAUDE.md e a skill de conferência. O CLAUDE.local.md, os agentes e as notas ficam no PC.
 !/.claude/
 /.claude/*
 !/.claude/skills/
@@ -26,9 +27,9 @@ __pycache__/
 
 # Config pessoal: o painel aberto regrava este arquivo o tempo todo (teclas, janela, contadores).
 # Os padrões ficam em auxiliador/config.exemplo.json (gerado por ferramentas/gerar_config_exemplo.py)
-/auxiliador/config.json
+/auxiliador/config*.json
+!/auxiliador/config.exemplo.json
 /auxiliador/config.json.tmp
-/auxiliador/config.corrompido_*.json
 
 # Dados da minha caçada: rota gravada, comidas aprendidas sozinhas e miniaturas da mochila
 /auxiliador/recursos/rota/
@@ -36,3 +37,6 @@ __pycache__/
 /auxiliador/recursos/comidas/descartadas/
 /auxiliador/ferramentas/_slots/
 /auxiliador/ferramentas/salvar_dragon_ham.py
+
+# Notas do Claude só deste computador, em qualquer pasta
+CLAUDE.local.md
