@@ -33,4 +33,7 @@ De dentro de `auxiliador/`:
 ## Git
 - Toda mudança vai num branch, com PR, e só entra na `main` quando o dono aprovar. Nunca junte um PR por conta própria.
 - Antes de cada PR: use a skill `verify`, rode `/code-review medium` e leia o diff inteiro procurando dado pessoal.
-- Commit e PR sem coautoria nem assinatura do Claude.
+- Commit e PR, inclusive a descrição, sem coautoria nem assinatura do Claude. Branch e título de PR dizem o que mudou, sem "claude".
+- O autor do commit é sempre o dono do repositório. Antes do primeiro commit, confira `git config user.name` e `user.email`. O e-mail
+  é sempre o que termina em `@users.noreply.github.com`: se faltar (comum em sessão na nuvem), procure-o com
+  `git log --no-merges --format="%an <%ae>"`. Nunca use outro e-mail dele.
