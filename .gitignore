@@ -9,6 +9,13 @@
 !/docs/
 /docs/*
 !/docs/imagens/
+!/docs/PRINCIPIOS.md
+# Do Claude Code, só a skill de conferência. Agentes, regras e notas ficam no PC.
+!/.claude/
+/.claude/*
+!/.claude/skills/
+/.claude/skills/*
+!/.claude/skills/verify/
 
 # Gerados ao rodar
 __pycache__/
